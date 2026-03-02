@@ -1,6 +1,3 @@
-import { mockDevices } from "../mock/mockDevices";
-import { makeRng } from "../mock/random";
-import { defaultModules, defaultPermissions } from "../mock/simulator";
 import type { DeviceConnectionStatus, PermissionKey, PermissionState, TransferLog, TransferModule, TransferModuleKey, TransferReport } from "../model/types";
 import type { StepId } from "./steps";
 import { steps } from "./steps";
@@ -16,7 +13,6 @@ export type ModuleProgress = {
 };
 
 export type WizardState = {
-  seed: number;
   step: StepId;
   autoDetectDevices: boolean;
   sourceStatus: DeviceConnectionStatus;
@@ -48,7 +44,6 @@ export type WizardState = {
 
 export type Action =
   | { type: "goto"; step: StepId }
-  | { type: "setSeed"; seed: number }
   | { type: "toggleAutoDetectDevices" }
   | { type: "setDeviceStatus"; which: "source" | "target"; status: DeviceConnectionStatus }
   | { type: "setDeviceId"; which: "source" | "target"; deviceId: string }
@@ -69,11 +64,19 @@ export type Action =
   | { type: "transferFailed"; payload: { errorMessage: string; report: TransferReport } }
   | { type: "transferFinished"; payload: { report: TransferReport } }
   | { type: "cancelTransfer"; payload: { report: TransferReport } }
+  | { type: "setCloneTaskDone"; key: "accounts" | "lock_screen" | "notifications" | "accessibility" | "default_apps" | "messaging"; done: boolean }
+  | { type: "setAppMigration"; payload: NonNullable<TransferReport["appMigration"]> }
   | { type: "reset" };
 
-export function createInitialWizardState(seed: number): WizardState {
-  const rng = makeRng(seed);
-  const modules = defaultModules(rng);
+export function createInitialWizardState(): WizardState {
+  const modules: TransferModule[] = [
+    { key: "photos", label: "Photos", enabled: true, estimatedItems: 0, estimatedSizeGb: 0 },
+    { key: "videos", label: "Videos", enabled: true, estimatedItems: 0, estimatedSizeGb: 0 },
+    { key: "music", label: "Music", enabled: false, estimatedItems: 0, estimatedSizeGb: 0 },
+    { key: "contacts", label: "Contacts", enabled: true, estimatedItems: 0, estimatedSizeGb: 0 },
+    { key: "sms", label: "SMS", enabled: true, estimatedItems: 0, estimatedSizeGb: 0 }
+  ];
+  const defaultPermissions = (): Record<PermissionKey, PermissionState> => ({ contacts: "unknown", photos_media: "unknown", sms: "unknown" });
   const moduleProgress = Object.fromEntries(
     modules.map((m) => [
       m.key,
@@ -81,7 +84,6 @@ export function createInitialWizardState(seed: number): WizardState {
     ])
   ) as Record<TransferModuleKey, ModuleProgress>;
   return {
-    seed,
     step: "welcome",
     autoDetectDevices: true,
     sourceStatus: "empty",
@@ -113,8 +115,6 @@ export function wizardReducer(state: WizardState, action: Action): WizardState {
   switch (action.type) {
     case "goto":
       return { ...state, step: action.step };
-    case "setSeed":
-      return { ...state, seed: action.seed };
     case "toggleAutoDetectDevices":
       return { ...state, autoDetectDevices: !state.autoDetectDevices };
     case "setDeviceStatus":
@@ -132,7 +132,7 @@ export function wizardReducer(state: WizardState, action: Action): WizardState {
     case "helperInstallStart":
       return { ...state, helperInstallPct: { source: 0.02, target: 0.02 } };
     case "helperInstallTick": {
-      const bump = (v: number) => Math.min(1, v + 0.08 + Math.random() * 0.08);
+      const bump = (v: number) => Math.min(1, v + 0.12);
       return { ...state, helperInstallPct: { source: bump(state.helperInstallPct.source), target: bump(state.helperInstallPct.target) } };
     }
     case "setPermission":
@@ -194,8 +194,38 @@ export function wizardReducer(state: WizardState, action: Action): WizardState {
       return { ...state, transfer: { ...state.transfer, status: "completed", logs: action.payload.report.logs, report: action.payload.report } };
     case "cancelTransfer":
       return { ...state, transfer: { ...state.transfer, status: "failed", logs: action.payload.report.logs, errorMessage: "Canceled by user.", report: action.payload.report } };
+    case "setCloneTaskDone": {
+      const report = state.transfer.report;
+      if (!report?.cloneSetup) return state;
+      const tasks = report.cloneSetup.tasks.map((t) => (t.key === action.key ? { ...t, done: action.done } : t));
+      const doneCount = tasks.filter((t) => t.done).length;
+      const scorePct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
+      return {
+        ...state,
+        transfer: {
+          ...state.transfer,
+          report: {
+            ...report,
+            cloneSetup: { ...report.cloneSetup, tasks, scorePct }
+          }
+        }
+      };
+    }
+    case "setAppMigration": {
+      if (!state.transfer.report) return state;
+      return {
+        ...state,
+        transfer: {
+          ...state.transfer,
+          report: {
+            ...state.transfer.report,
+            appMigration: action.payload
+          }
+        }
+      };
+    }
     case "reset":
-      return createInitialWizardState(state.seed);
+      return createInitialWizardState();
     default:
       return state;
   }

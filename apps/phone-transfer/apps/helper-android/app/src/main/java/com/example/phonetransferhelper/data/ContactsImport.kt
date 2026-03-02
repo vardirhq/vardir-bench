@@ -1,4 +1,4 @@
-package com.example.phonetransferhelper.data
+package dev.madsens.phonetransfer.helper.data
 
 import android.content.ContentUris
 import android.content.ContentValues

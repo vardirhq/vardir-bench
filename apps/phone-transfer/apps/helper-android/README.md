@@ -1,4 +1,4 @@
-# Phone Transfer Helper (Android)
+# Portlune Helper (Android)
 
 This is the on-device helper app that the desktop wizard installs to access user data (contacts/media/SMS) and provide device-side actions.
 

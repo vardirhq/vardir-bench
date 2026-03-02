@@ -1,14 +1,17 @@
-package com.example.phonetransferhelper
+package dev.madsens.phonetransfer.helper
 
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
-import com.example.phonetransferhelper.data.DeviceDiagnostics
-import com.example.phonetransferhelper.data.collectCounts
-import com.example.phonetransferhelper.data.exportContactsToFile
-import com.example.phonetransferhelper.data.exportSmsToFile
-import com.example.phonetransferhelper.data.importContactsFromJson
+import dev.madsens.phonetransfer.helper.data.DeviceDiagnostics
+import dev.madsens.phonetransfer.helper.data.BatteryDiagnostic
+import dev.madsens.phonetransfer.helper.data.ChargingDiagnostic
+import dev.madsens.phonetransfer.helper.data.collectCounts
+import dev.madsens.phonetransfer.helper.data.exportContactsToFile
+import dev.madsens.phonetransfer.helper.data.exportSmsToFile
+import dev.madsens.phonetransfer.helper.data.importContactsFromJson
+import dev.madsens.phonetransfer.helper.data.importSmsFromJson
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -18,12 +21,15 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import android.util.Log
+import android.provider.Telephony
 
 class LocalHttpServer(private val context: Context) {
   private val running = AtomicBoolean(false)
   private var thread: Thread? = null
   private var serverSocket: ServerSocket? = null
+  private val lastDesktopSeenAtMs = AtomicLong(0)
 
   fun start() {
     if (running.getAndSet(true)) return
@@ -88,27 +94,37 @@ class LocalHttpServer(private val context: Context) {
       val method = parts.getOrNull(0) ?: "GET"
       val path = parts.getOrNull(1) ?: "/"
 
-      val bodyText = if (contentLength > 0) readBody(inputStream, contentLength) else null
+      val bodyText = if (contentLength > 0) readBody(input, contentLength) else null
       val (status, body) = route(method, path, bodyText)
       writeJson(s.getOutputStream(), status, body)
     }
   }
 
-  private fun readBody(input: InputStream, len: Int): String {
-    val buf = ByteArray(len)
+  private fun readBody(input: BufferedReader, len: Int): String {
+    val buf = CharArray(len)
     var off = 0
     while (off < len) {
       val n = input.read(buf, off, len - off)
       if (n <= 0) break
       off += n
     }
-    return String(buf, 0, off, Charsets.UTF_8)
+    return String(buf, 0, off)
   }
 
   private fun route(method: String, path: String, bodyText: String?): Pair<Int, JSONObject> {
     if (method == "GET") {
       return when (path) {
         "/v1/health" -> 200 to JSONObject().put("ok", true).put("version", "0.1.0")
+        "/v1/session" -> {
+          val last = lastDesktopSeenAtMs.get()
+          val now = System.currentTimeMillis()
+          val age = if (last > 0) now - last else -1L
+          200 to JSONObject()
+            .put("ok", true)
+            .put("connected", isDesktopRecentlySeen())
+            .put("lastDesktopSeenAtMs", if (last > 0) last else JSONObject.NULL)
+            .put("ageMs", if (age >= 0) age else JSONObject.NULL)
+        }
         "/v1/device-info" -> {
           val d = DeviceDiagnostics.fromSystem()
           200 to JSONObject().apply {
@@ -169,12 +185,80 @@ class LocalHttpServer(private val context: Context) {
               }
             )
         }
+        "/v1/diagnostics/battery" -> {
+          val d = BatteryDiagnostic.tick(context)
+          200 to JSONObject()
+            .put("ok", true)
+            .put("active", d.active)
+            .put("phase", d.phase)
+            .put("usbConnected", d.usbConnected)
+            .put("targetDropPct", d.targetDropPct)
+            .put("startBatteryPct", d.startBatteryPct ?: JSONObject.NULL)
+            .put("currentBatteryPct", d.currentBatteryPct ?: JSONObject.NULL)
+            .put("endBatteryPct", d.endBatteryPct ?: JSONObject.NULL)
+            .put("dropPct", d.dropPct)
+            .put("disconnectedObserved", d.disconnectedObserved)
+            .put("startedAtMs", d.startedAtMs ?: JSONObject.NULL)
+            .put("completedAtMs", d.completedAtMs ?: JSONObject.NULL)
+            .put("startChargeCounterUah", d.startChargeCounterUah ?: JSONObject.NULL)
+            .put("currentChargeCounterUah", d.currentChargeCounterUah ?: JSONObject.NULL)
+            .put("endChargeCounterUah", d.endChargeCounterUah ?: JSONObject.NULL)
+            .put("deltaChargeUah", d.deltaChargeUah ?: JSONObject.NULL)
+            .put("designCapacityMah", d.designCapacityMah ?: JSONObject.NULL)
+            .put("estimatedFullChargeMah", d.estimatedFullChargeMah ?: JSONObject.NULL)
+            .put("estimatedHealthPct", d.estimatedHealthPct ?: JSONObject.NULL)
+            .put("healthConfidence", d.healthConfidence ?: JSONObject.NULL)
+            .put("vendorDesignCapacityMah", d.vendorDesignCapacityMah ?: JSONObject.NULL)
+            .put("vendorFullChargeMah", d.vendorFullChargeMah ?: JSONObject.NULL)
+            .put("vendorHealthPct", d.vendorHealthPct ?: JSONObject.NULL)
+            .put("cycleCount", d.cycleCount ?: JSONObject.NULL)
+            .put("vendorHealthText", d.vendorHealthText ?: JSONObject.NULL)
+            .put("healthMethod", d.healthMethod ?: JSONObject.NULL)
+            .put("instruction", d.instruction)
+        }
+        "/v1/diagnostics/charging" -> {
+          val d = ChargingDiagnostic.tick(context, isDesktopRecentlySeen())
+          200 to JSONObject()
+            .put("ok", true)
+            .put("active", d.active)
+            .put("phase", d.phase)
+            .put("holdSeconds", d.holdSeconds)
+            .put("remainingSeconds", d.remainingSeconds)
+            .put("powerSource", d.powerSource)
+            .put("startedAtMs", d.startedAtMs ?: JSONObject.NULL)
+            .put("wallConnectedAtMs", d.wallConnectedAtMs ?: JSONObject.NULL)
+            .put("wallCompletedAtMs", d.wallCompletedAtMs ?: JSONObject.NULL)
+            .put("completedAtMs", d.completedAtMs ?: JSONObject.NULL)
+            .put("pcCurrentMa", d.pcCurrentMa ?: JSONObject.NULL)
+            .put("wallCurrentMa", d.wallCurrentMa ?: JSONObject.NULL)
+            .put("deltaMa", d.deltaMa ?: JSONObject.NULL)
+            .put("improvementPct", d.improvementPct ?: JSONObject.NULL)
+            .put("verdict", d.verdict ?: JSONObject.NULL)
+            .put("wallSampleCount", d.wallSampleCount ?: JSONObject.NULL)
+            .put("wallCurrentAvgMa", d.wallCurrentAvgMa ?: JSONObject.NULL)
+            .put("wallCurrentMinMa", d.wallCurrentMinMa ?: JSONObject.NULL)
+            .put("wallCurrentMaxMa", d.wallCurrentMaxMa ?: JSONObject.NULL)
+            .put("wallCurrentStdDevMa", d.wallCurrentStdDevMa ?: JSONObject.NULL)
+            .put("wallDropEvents", d.wallDropEvents ?: JSONObject.NULL)
+            .put("stabilityScore", d.stabilityScore ?: JSONObject.NULL)
+            .put("tempStartC", d.tempStartC ?: JSONObject.NULL)
+            .put("tempEndC", d.tempEndC ?: JSONObject.NULL)
+            .put("tempDeltaC", d.tempDeltaC ?: JSONObject.NULL)
+            .put("thermalStatus", d.thermalStatus ?: JSONObject.NULL)
+            .put("thermalThrottleLikely", d.thermalThrottleLikely ?: JSONObject.NULL)
+            .put("estimatedGainPctPer10Min", d.estimatedGainPctPer10Min ?: JSONObject.NULL)
+            .put("instruction", d.instruction)
+        }
         else -> 404 to JSONObject().put("ok", false).put("error", "Not found")
       }
     }
 
     if (method == "POST") {
       return when (path) {
+        "/v1/session/ping" -> {
+          markDesktopSeen()
+          200 to JSONObject().put("ok", true).put("connected", true).put("ts", lastDesktopSeenAtMs.get())
+        }
         "/v1/export/contacts" -> {
           val readGranted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
           if (!readGranted) {
@@ -209,6 +293,127 @@ class LocalHttpServer(private val context: Context) {
             .put("inserted", r.inserted)
             .put("skipped", r.skipped)
         }
+        "/v1/import/sms" -> {
+          val defaultSmsPkg = Telephony.Sms.getDefaultSmsPackage(context)
+          if (defaultSmsPkg != context.packageName) {
+            return 409 to JSONObject()
+              .put("ok", false)
+              .put("error", "Helper must be the default SMS app before importing messages.")
+              .put("defaultSmsPackage", defaultSmsPkg ?: JSONObject.NULL)
+          }
+          val text = bodyText ?: ""
+          val r = importSmsFromJson(context, text)
+          200 to JSONObject()
+            .put("ok", true)
+            .put("inserted", r.inserted)
+            .put("skipped", r.skipped)
+        }
+        "/v1/diagnostics/battery/start" -> {
+          val targetDropPct = runCatching { JSONObject(bodyText ?: "{}").optInt("targetDropPct", 5) }.getOrDefault(5)
+          val d = BatteryDiagnostic.start(context, targetDropPct)
+          200 to JSONObject()
+            .put("ok", true)
+            .put("active", d.active)
+            .put("phase", d.phase)
+            .put("usbConnected", d.usbConnected)
+            .put("targetDropPct", d.targetDropPct)
+            .put("startBatteryPct", d.startBatteryPct ?: JSONObject.NULL)
+            .put("currentBatteryPct", d.currentBatteryPct ?: JSONObject.NULL)
+            .put("dropPct", d.dropPct)
+            .put("startChargeCounterUah", d.startChargeCounterUah ?: JSONObject.NULL)
+            .put("currentChargeCounterUah", d.currentChargeCounterUah ?: JSONObject.NULL)
+            .put("designCapacityMah", d.designCapacityMah ?: JSONObject.NULL)
+            .put("vendorDesignCapacityMah", d.vendorDesignCapacityMah ?: JSONObject.NULL)
+            .put("vendorFullChargeMah", d.vendorFullChargeMah ?: JSONObject.NULL)
+            .put("vendorHealthPct", d.vendorHealthPct ?: JSONObject.NULL)
+            .put("cycleCount", d.cycleCount ?: JSONObject.NULL)
+            .put("healthMethod", d.healthMethod ?: JSONObject.NULL)
+            .put("instruction", d.instruction)
+        }
+        "/v1/diagnostics/battery/reset" -> {
+          val d = BatteryDiagnostic.reset(context)
+          200 to JSONObject()
+            .put("ok", true)
+            .put("active", d.active)
+            .put("phase", d.phase)
+            .put("usbConnected", d.usbConnected)
+            .put("startChargeCounterUah", d.startChargeCounterUah ?: JSONObject.NULL)
+            .put("currentChargeCounterUah", d.currentChargeCounterUah ?: JSONObject.NULL)
+            .put("designCapacityMah", d.designCapacityMah ?: JSONObject.NULL)
+            .put("vendorDesignCapacityMah", d.vendorDesignCapacityMah ?: JSONObject.NULL)
+            .put("vendorFullChargeMah", d.vendorFullChargeMah ?: JSONObject.NULL)
+            .put("vendorHealthPct", d.vendorHealthPct ?: JSONObject.NULL)
+            .put("cycleCount", d.cycleCount ?: JSONObject.NULL)
+            .put("healthMethod", d.healthMethod ?: JSONObject.NULL)
+            .put("instruction", d.instruction)
+        }
+        "/v1/diagnostics/charging/start" -> {
+          val holdSeconds = runCatching { JSONObject(bodyText ?: "{}").optInt("holdSeconds", 60) }.getOrDefault(60)
+          val d = ChargingDiagnostic.start(context, holdSeconds)
+          200 to JSONObject()
+            .put("ok", true)
+            .put("active", d.active)
+            .put("phase", d.phase)
+            .put("holdSeconds", d.holdSeconds)
+            .put("remainingSeconds", d.remainingSeconds)
+            .put("powerSource", d.powerSource)
+            .put("startedAtMs", d.startedAtMs ?: JSONObject.NULL)
+            .put("wallConnectedAtMs", d.wallConnectedAtMs ?: JSONObject.NULL)
+            .put("wallCompletedAtMs", d.wallCompletedAtMs ?: JSONObject.NULL)
+            .put("completedAtMs", d.completedAtMs ?: JSONObject.NULL)
+            .put("pcCurrentMa", d.pcCurrentMa ?: JSONObject.NULL)
+            .put("wallCurrentMa", d.wallCurrentMa ?: JSONObject.NULL)
+            .put("deltaMa", d.deltaMa ?: JSONObject.NULL)
+            .put("improvementPct", d.improvementPct ?: JSONObject.NULL)
+            .put("verdict", d.verdict ?: JSONObject.NULL)
+            .put("wallSampleCount", d.wallSampleCount ?: JSONObject.NULL)
+            .put("wallCurrentAvgMa", d.wallCurrentAvgMa ?: JSONObject.NULL)
+            .put("wallCurrentMinMa", d.wallCurrentMinMa ?: JSONObject.NULL)
+            .put("wallCurrentMaxMa", d.wallCurrentMaxMa ?: JSONObject.NULL)
+            .put("wallCurrentStdDevMa", d.wallCurrentStdDevMa ?: JSONObject.NULL)
+            .put("wallDropEvents", d.wallDropEvents ?: JSONObject.NULL)
+            .put("stabilityScore", d.stabilityScore ?: JSONObject.NULL)
+            .put("tempStartC", d.tempStartC ?: JSONObject.NULL)
+            .put("tempEndC", d.tempEndC ?: JSONObject.NULL)
+            .put("tempDeltaC", d.tempDeltaC ?: JSONObject.NULL)
+            .put("thermalStatus", d.thermalStatus ?: JSONObject.NULL)
+            .put("thermalThrottleLikely", d.thermalThrottleLikely ?: JSONObject.NULL)
+            .put("estimatedGainPctPer10Min", d.estimatedGainPctPer10Min ?: JSONObject.NULL)
+            .put("instruction", d.instruction)
+        }
+        "/v1/diagnostics/charging/reset" -> {
+          val d = ChargingDiagnostic.reset(context)
+          200 to JSONObject()
+            .put("ok", true)
+            .put("active", d.active)
+            .put("phase", d.phase)
+            .put("holdSeconds", d.holdSeconds)
+            .put("remainingSeconds", d.remainingSeconds)
+            .put("powerSource", d.powerSource)
+            .put("startedAtMs", d.startedAtMs ?: JSONObject.NULL)
+            .put("wallConnectedAtMs", d.wallConnectedAtMs ?: JSONObject.NULL)
+            .put("wallCompletedAtMs", d.wallCompletedAtMs ?: JSONObject.NULL)
+            .put("completedAtMs", d.completedAtMs ?: JSONObject.NULL)
+            .put("pcCurrentMa", d.pcCurrentMa ?: JSONObject.NULL)
+            .put("wallCurrentMa", d.wallCurrentMa ?: JSONObject.NULL)
+            .put("deltaMa", d.deltaMa ?: JSONObject.NULL)
+            .put("improvementPct", d.improvementPct ?: JSONObject.NULL)
+            .put("verdict", d.verdict ?: JSONObject.NULL)
+            .put("wallSampleCount", d.wallSampleCount ?: JSONObject.NULL)
+            .put("wallCurrentAvgMa", d.wallCurrentAvgMa ?: JSONObject.NULL)
+            .put("wallCurrentMinMa", d.wallCurrentMinMa ?: JSONObject.NULL)
+            .put("wallCurrentMaxMa", d.wallCurrentMaxMa ?: JSONObject.NULL)
+            .put("wallCurrentStdDevMa", d.wallCurrentStdDevMa ?: JSONObject.NULL)
+            .put("wallDropEvents", d.wallDropEvents ?: JSONObject.NULL)
+            .put("stabilityScore", d.stabilityScore ?: JSONObject.NULL)
+            .put("tempStartC", d.tempStartC ?: JSONObject.NULL)
+            .put("tempEndC", d.tempEndC ?: JSONObject.NULL)
+            .put("tempDeltaC", d.tempDeltaC ?: JSONObject.NULL)
+            .put("thermalStatus", d.thermalStatus ?: JSONObject.NULL)
+            .put("thermalThrottleLikely", d.thermalThrottleLikely ?: JSONObject.NULL)
+            .put("estimatedGainPctPer10Min", d.estimatedGainPctPer10Min ?: JSONObject.NULL)
+            .put("instruction", d.instruction)
+        }
         else -> 404 to JSONObject().put("ok", false).put("error", "Not found")
       }
     }
@@ -221,6 +426,7 @@ class LocalHttpServer(private val context: Context) {
     val reason = when (status) {
       200 -> "OK"
       403 -> "Forbidden"
+      409 -> "Conflict"
       404 -> "Not Found"
       405 -> "Method Not Allowed"
       else -> "Error"
@@ -234,6 +440,16 @@ class LocalHttpServer(private val context: Context) {
     out.write(header.toByteArray(Charsets.UTF_8))
     out.write(bytes)
     out.flush()
+  }
+
+  private fun markDesktopSeen() {
+    lastDesktopSeenAtMs.set(System.currentTimeMillis())
+  }
+
+  private fun isDesktopRecentlySeen(windowMs: Long = 5000): Boolean {
+    val last = lastDesktopSeenAtMs.get()
+    if (last <= 0) return false
+    return System.currentTimeMillis() - last <= windowMs
   }
 
   companion object {

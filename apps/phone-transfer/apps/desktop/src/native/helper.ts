@@ -1,6 +1,6 @@
 import { tauriInvoke } from "./adb";
 
-export const HELPER_PACKAGE = "com.example.phonetransferhelper";
+export const HELPER_PACKAGE = "dev.madsens.phonetransfer.helper";
 export const HELPER_MAIN_ACTIVITY = `${HELPER_PACKAGE}/.MainActivity`;
 export const HELPER_SERVICE = `${HELPER_PACKAGE}/.HelperService`;
 export const HELPER_REMOTE_PORT = 27183;
@@ -31,6 +31,23 @@ export async function adbGrantHelperPermissions(serialOrId: string): Promise<
 
 export async function helperInstall(serialOrId: string): Promise<void> {
   await tauriInvoke("helper_install", { serial: serialOrId });
+}
+
+export async function helperUninstall(serialOrId: string): Promise<void> {
+  try {
+    // Use shell uninstall to keep this in the existing ADB command surface.
+    await tauriInvoke("adb_shell", { serial: serialOrId, timeoutSecs: 30, args: ["pm", "uninstall", HELPER_PACKAGE] });
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // Treat "not installed" as success for idempotent UX.
+    if (msg.toLowerCase().includes("not installed")) return;
+    throw e;
+  }
+}
+
+export async function helperReinstall(serialOrId: string): Promise<void> {
+  await helperUninstall(serialOrId);
+  await helperInstall(serialOrId);
 }
 
 export async function adbLaunchHelper(serialOrId: string): Promise<void> {
@@ -169,6 +186,26 @@ export async function helperImportContacts(localPort: number, jsonText: string):
   return { ok: obj.ok !== false, inserted: obj.inserted, skipped: obj.skipped };
 }
 
+export async function helperImportSms(localPort: number, jsonText: string): Promise<{ ok: boolean; inserted?: number; skipped?: number; error?: string }> {
+  const r = (await tauriInvoke("http_request_localhost", { port: localPort, method: "POST", path: "/v1/import/sms", body: jsonText })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+
+  const text = r.body ?? "";
+  let json: unknown = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  const obj = (json ?? {}) as { ok?: boolean; inserted?: number; skipped?: number; error?: string };
+  if (!r.ok) return { ok: false, error: obj.error ?? r.error ?? text };
+  return { ok: obj.ok !== false, inserted: obj.inserted, skipped: obj.skipped };
+}
+
 export async function helperHealthCheck(localPort: number): Promise<{
   ok: boolean;
   status: number | null;
@@ -214,4 +251,364 @@ export async function helperHealthCheck(localPort: number): Promise<{
   } catch (e: unknown) {
     return { ok: false, status: null, bodyText: e instanceof Error ? e.message : String(e) };
   }
+}
+
+export async function helperSessionPing(localPort: number): Promise<void> {
+  const r = (await tauriInvoke("http_request_localhost", { port: localPort, method: "POST", path: "/v1/session/ping", body: null })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+  if (!r.ok) throw new Error(r.error ?? r.body ?? `Session ping failed (status ${r.status ?? "?"}).`);
+}
+
+export type BatteryDiagnosticStatus = {
+  ok: boolean;
+  active?: boolean;
+  phase?: string;
+  usbConnected?: boolean;
+  targetDropPct?: number;
+  startBatteryPct?: number | null;
+  currentBatteryPct?: number | null;
+  endBatteryPct?: number | null;
+  dropPct?: number;
+  disconnectedObserved?: boolean;
+  startedAtMs?: number | null;
+  completedAtMs?: number | null;
+  startChargeCounterUah?: number | null;
+  currentChargeCounterUah?: number | null;
+  endChargeCounterUah?: number | null;
+  deltaChargeUah?: number | null;
+  designCapacityMah?: number | null;
+  estimatedFullChargeMah?: number | null;
+  estimatedHealthPct?: number | null;
+  healthConfidence?: string | null;
+  vendorDesignCapacityMah?: number | null;
+  vendorFullChargeMah?: number | null;
+  vendorHealthPct?: number | null;
+  cycleCount?: number | null;
+  vendorHealthText?: string | null;
+  healthMethod?: string | null;
+  instruction?: string;
+  error?: string;
+};
+
+export type ChargingDiagnosticStatus = {
+  ok: boolean;
+  active?: boolean;
+  phase?: string;
+  holdSeconds?: number;
+  remainingSeconds?: number;
+  powerSource?: string;
+  startedAtMs?: number | null;
+  wallConnectedAtMs?: number | null;
+  wallCompletedAtMs?: number | null;
+  completedAtMs?: number | null;
+  pcCurrentMa?: number | null;
+  wallCurrentMa?: number | null;
+  deltaMa?: number | null;
+  improvementPct?: number | null;
+  verdict?: string | null;
+  wallSampleCount?: number | null;
+  wallCurrentAvgMa?: number | null;
+  wallCurrentMinMa?: number | null;
+  wallCurrentMaxMa?: number | null;
+  wallCurrentStdDevMa?: number | null;
+  wallDropEvents?: number | null;
+  stabilityScore?: string | null;
+  tempStartC?: number | null;
+  tempEndC?: number | null;
+  tempDeltaC?: number | null;
+  thermalStatus?: string | null;
+  thermalThrottleLikely?: boolean | null;
+  estimatedGainPctPer10Min?: number | null;
+  instruction?: string;
+  error?: string;
+};
+
+export async function helperGetBatteryDiagnostic(localPort: number): Promise<BatteryDiagnosticStatus> {
+  const r = (await tauriInvoke("http_request_localhost", { port: localPort, method: "GET", path: "/v1/diagnostics/battery", body: null })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+  const text = r.body ?? "";
+  let json: any = {};
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  if (!r.ok) {
+    const fallback = `Battery diagnostic request failed (status ${r.status ?? "?"}).`;
+    return { ok: false, error: json.error ?? r.error ?? (text.trim().length > 0 ? text : fallback) };
+  }
+  return {
+    ok: json.ok !== false,
+    active: json.active,
+    phase: json.phase,
+    usbConnected: json.usbConnected,
+    targetDropPct: json.targetDropPct,
+    startBatteryPct: json.startBatteryPct,
+    currentBatteryPct: json.currentBatteryPct,
+    endBatteryPct: json.endBatteryPct,
+    dropPct: json.dropPct,
+    disconnectedObserved: json.disconnectedObserved,
+    startedAtMs: json.startedAtMs,
+    completedAtMs: json.completedAtMs,
+    startChargeCounterUah: json.startChargeCounterUah,
+    currentChargeCounterUah: json.currentChargeCounterUah,
+    endChargeCounterUah: json.endChargeCounterUah,
+    deltaChargeUah: json.deltaChargeUah,
+    designCapacityMah: json.designCapacityMah,
+    estimatedFullChargeMah: json.estimatedFullChargeMah,
+    estimatedHealthPct: json.estimatedHealthPct,
+    healthConfidence: json.healthConfidence,
+    vendorDesignCapacityMah: json.vendorDesignCapacityMah,
+    vendorFullChargeMah: json.vendorFullChargeMah,
+    vendorHealthPct: json.vendorHealthPct,
+    cycleCount: json.cycleCount,
+    vendorHealthText: json.vendorHealthText,
+    healthMethod: json.healthMethod,
+    instruction: json.instruction
+  };
+}
+
+export async function helperStartBatteryDiagnostic(localPort: number, targetDropPct = 5): Promise<BatteryDiagnosticStatus> {
+  const r = (await tauriInvoke("http_request_localhost", {
+    port: localPort,
+    method: "POST",
+    path: "/v1/diagnostics/battery/start",
+    body: JSON.stringify({ targetDropPct })
+  })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+  const text = r.body ?? "";
+  let json: any = {};
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  if (!r.ok) {
+    const fallback = `Battery diagnostic start failed (status ${r.status ?? "?"}).`;
+    return { ok: false, error: json.error ?? r.error ?? (text.trim().length > 0 ? text : fallback) };
+  }
+  return {
+    ok: json.ok !== false,
+    active: json.active,
+    phase: json.phase,
+    usbConnected: json.usbConnected,
+    targetDropPct: json.targetDropPct,
+    startBatteryPct: json.startBatteryPct,
+    currentBatteryPct: json.currentBatteryPct,
+    dropPct: json.dropPct,
+    startChargeCounterUah: json.startChargeCounterUah,
+    currentChargeCounterUah: json.currentChargeCounterUah,
+    designCapacityMah: json.designCapacityMah,
+    vendorDesignCapacityMah: json.vendorDesignCapacityMah,
+    vendorFullChargeMah: json.vendorFullChargeMah,
+    vendorHealthPct: json.vendorHealthPct,
+    cycleCount: json.cycleCount,
+    healthMethod: json.healthMethod,
+    instruction: json.instruction
+  };
+}
+
+export async function helperResetBatteryDiagnostic(localPort: number): Promise<BatteryDiagnosticStatus> {
+  const r = (await tauriInvoke("http_request_localhost", { port: localPort, method: "POST", path: "/v1/diagnostics/battery/reset", body: null })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+  const text = r.body ?? "";
+  let json: any = {};
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  if (!r.ok) {
+    const fallback = `Battery diagnostic reset failed (status ${r.status ?? "?"}).`;
+    return { ok: false, error: json.error ?? r.error ?? (text.trim().length > 0 ? text : fallback) };
+  }
+  return {
+    ok: json.ok !== false,
+    active: json.active,
+    phase: json.phase,
+    usbConnected: json.usbConnected,
+    startChargeCounterUah: json.startChargeCounterUah,
+    currentChargeCounterUah: json.currentChargeCounterUah,
+    designCapacityMah: json.designCapacityMah,
+    vendorDesignCapacityMah: json.vendorDesignCapacityMah,
+    vendorFullChargeMah: json.vendorFullChargeMah,
+    vendorHealthPct: json.vendorHealthPct,
+    cycleCount: json.cycleCount,
+    healthMethod: json.healthMethod,
+    instruction: json.instruction
+  };
+}
+
+export async function helperGetChargingDiagnostic(localPort: number): Promise<ChargingDiagnosticStatus> {
+  const r = (await tauriInvoke("http_request_localhost", { port: localPort, method: "GET", path: "/v1/diagnostics/charging", body: null })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+  const text = r.body ?? "";
+  let json: any = {};
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  if (!r.ok) {
+    const fallback = `Charging diagnostic request failed (status ${r.status ?? "?"}).`;
+    return { ok: false, error: json.error ?? r.error ?? (text.trim().length > 0 ? text : fallback) };
+  }
+  return {
+    ok: json.ok !== false,
+    active: json.active,
+    phase: json.phase,
+    holdSeconds: json.holdSeconds,
+    remainingSeconds: json.remainingSeconds,
+    powerSource: json.powerSource,
+    startedAtMs: json.startedAtMs,
+    wallConnectedAtMs: json.wallConnectedAtMs,
+    wallCompletedAtMs: json.wallCompletedAtMs,
+    completedAtMs: json.completedAtMs,
+    pcCurrentMa: json.pcCurrentMa,
+    wallCurrentMa: json.wallCurrentMa,
+    deltaMa: json.deltaMa,
+    improvementPct: json.improvementPct,
+    verdict: json.verdict,
+    wallSampleCount: json.wallSampleCount,
+    wallCurrentAvgMa: json.wallCurrentAvgMa,
+    wallCurrentMinMa: json.wallCurrentMinMa,
+    wallCurrentMaxMa: json.wallCurrentMaxMa,
+    wallCurrentStdDevMa: json.wallCurrentStdDevMa,
+    wallDropEvents: json.wallDropEvents,
+    stabilityScore: json.stabilityScore,
+    tempStartC: json.tempStartC,
+    tempEndC: json.tempEndC,
+    tempDeltaC: json.tempDeltaC,
+    thermalStatus: json.thermalStatus,
+    thermalThrottleLikely: json.thermalThrottleLikely,
+    estimatedGainPctPer10Min: json.estimatedGainPctPer10Min,
+    instruction: json.instruction
+  };
+}
+
+export async function helperStartChargingDiagnostic(localPort: number, holdSeconds = 60): Promise<ChargingDiagnosticStatus> {
+  const r = (await tauriInvoke("http_request_localhost", {
+    port: localPort,
+    method: "POST",
+    path: "/v1/diagnostics/charging/start",
+    body: JSON.stringify({ holdSeconds })
+  })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+  const text = r.body ?? "";
+  let json: any = {};
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  if (!r.ok) {
+    const fallback = `Charging diagnostic start failed (status ${r.status ?? "?"}).`;
+    return { ok: false, error: json.error ?? r.error ?? (text.trim().length > 0 ? text : fallback) };
+  }
+  return {
+    ok: json.ok !== false,
+    active: json.active,
+    phase: json.phase,
+    holdSeconds: json.holdSeconds,
+    remainingSeconds: json.remainingSeconds,
+    powerSource: json.powerSource,
+    startedAtMs: json.startedAtMs,
+    wallConnectedAtMs: json.wallConnectedAtMs,
+    wallCompletedAtMs: json.wallCompletedAtMs,
+    completedAtMs: json.completedAtMs,
+    pcCurrentMa: json.pcCurrentMa,
+    wallCurrentMa: json.wallCurrentMa,
+    deltaMa: json.deltaMa,
+    improvementPct: json.improvementPct,
+    verdict: json.verdict,
+    wallSampleCount: json.wallSampleCount,
+    wallCurrentAvgMa: json.wallCurrentAvgMa,
+    wallCurrentMinMa: json.wallCurrentMinMa,
+    wallCurrentMaxMa: json.wallCurrentMaxMa,
+    wallCurrentStdDevMa: json.wallCurrentStdDevMa,
+    wallDropEvents: json.wallDropEvents,
+    stabilityScore: json.stabilityScore,
+    tempStartC: json.tempStartC,
+    tempEndC: json.tempEndC,
+    tempDeltaC: json.tempDeltaC,
+    thermalStatus: json.thermalStatus,
+    thermalThrottleLikely: json.thermalThrottleLikely,
+    estimatedGainPctPer10Min: json.estimatedGainPctPer10Min,
+    instruction: json.instruction
+  };
+}
+
+export async function helperResetChargingDiagnostic(localPort: number): Promise<ChargingDiagnosticStatus> {
+  const r = (await tauriInvoke("http_request_localhost", { port: localPort, method: "POST", path: "/v1/diagnostics/charging/reset", body: null })) as {
+    ok: boolean;
+    status?: number | null;
+    body?: string | null;
+    error?: string | null;
+  };
+  const text = r.body ?? "";
+  let json: any = {};
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  if (!r.ok) {
+    const fallback = `Charging diagnostic reset failed (status ${r.status ?? "?"}).`;
+    return { ok: false, error: json.error ?? r.error ?? (text.trim().length > 0 ? text : fallback) };
+  }
+  return {
+    ok: json.ok !== false,
+    active: json.active,
+    phase: json.phase,
+    holdSeconds: json.holdSeconds,
+    remainingSeconds: json.remainingSeconds,
+    powerSource: json.powerSource,
+    startedAtMs: json.startedAtMs,
+    wallConnectedAtMs: json.wallConnectedAtMs,
+    wallCompletedAtMs: json.wallCompletedAtMs,
+    completedAtMs: json.completedAtMs,
+    pcCurrentMa: json.pcCurrentMa,
+    wallCurrentMa: json.wallCurrentMa,
+    deltaMa: json.deltaMa,
+    improvementPct: json.improvementPct,
+    verdict: json.verdict,
+    wallSampleCount: json.wallSampleCount,
+    wallCurrentAvgMa: json.wallCurrentAvgMa,
+    wallCurrentMinMa: json.wallCurrentMinMa,
+    wallCurrentMaxMa: json.wallCurrentMaxMa,
+    wallCurrentStdDevMa: json.wallCurrentStdDevMa,
+    wallDropEvents: json.wallDropEvents,
+    stabilityScore: json.stabilityScore,
+    tempStartC: json.tempStartC,
+    tempEndC: json.tempEndC,
+    tempDeltaC: json.tempDeltaC,
+    thermalStatus: json.thermalStatus,
+    thermalThrottleLikely: json.thermalThrottleLikely,
+    estimatedGainPctPer10Min: json.estimatedGainPctPer10Min,
+    instruction: json.instruction
+  };
 }

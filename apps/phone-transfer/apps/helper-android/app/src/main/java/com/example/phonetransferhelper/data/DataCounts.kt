@@ -1,4 +1,4 @@
-package com.example.phonetransferhelper.data
+package dev.madsens.phonetransfer.helper.data
 
 data class DataCounts(
   val contactsCount: Int?,

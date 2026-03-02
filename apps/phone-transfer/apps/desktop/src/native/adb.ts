@@ -5,6 +5,7 @@ export type AdbDevice = {
   state: string;
   model?: string | null;
   android_version?: string | null;
+  android_sdk_int?: number | null;
 };
 
 export type AdbScanResult = {
@@ -65,6 +66,6 @@ export function adbDeviceToDeviceInfo(d: AdbDevice): DeviceInfo {
     name,
     model: d.serial,
     androidVersion,
-    storageTotalGb: 128
+    storageTotalGb: 0
   };
 }

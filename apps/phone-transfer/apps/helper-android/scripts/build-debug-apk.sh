@@ -47,6 +47,25 @@ echo "Using ${JAVA_HOME_PICKED} (${JAVA_VER})"
 
 cd "${ROOT_DIR}"
 
+ensure_gradle_user_home() {
+  local default_home="${HOME:-}/.gradle"
+  if [[ -n "${GRADLE_USER_HOME:-}" ]]; then
+    return
+  fi
+
+  if [[ -n "${default_home}" ]] && mkdir -p "${default_home}/wrapper" 2>/dev/null; then
+    local probe="${default_home}/wrapper/.write-test-$$"
+    if touch "${probe}" 2>/dev/null; then
+      rm -f "${probe}" 2>/dev/null || true
+      return
+    fi
+  fi
+
+  export GRADLE_USER_HOME="${ROOT_DIR}/.gradle-home"
+  mkdir -p "${GRADLE_USER_HOME}"
+  echo "GRADLE_USER_HOME is not writable under \$HOME; using ${GRADLE_USER_HOME}"
+}
+
 if [[ ! -f "./gradlew" ]]; then
   echo "Gradle wrapper not found. Bootstrap it first:" >&2
   echo "  JAVA_HOME=${JAVA_HOME_PICKED} bash ./scripts/bootstrap-wrapper.sh" >&2
@@ -54,6 +73,7 @@ if [[ ! -f "./gradlew" ]]; then
 fi
 
 export JAVA_HOME="${JAVA_HOME_PICKED}"
+ensure_gradle_user_home
 
 if [[ "${want_clean}" -eq 1 ]]; then
   ./gradlew :app:clean :app:assembleDebug
@@ -68,4 +88,3 @@ else
   echo "Build finished, but APK not found at: ${APK_PATH}" >&2
   exit 1
 fi
-

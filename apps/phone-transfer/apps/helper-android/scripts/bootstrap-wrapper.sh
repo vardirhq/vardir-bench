@@ -41,6 +41,27 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
+ensure_gradle_user_home() {
+  local default_home="${HOME:-}/.gradle"
+  if [[ -n "${GRADLE_USER_HOME:-}" ]]; then
+    return
+  fi
+
+  if [[ -n "${default_home}" ]] && mkdir -p "${default_home}/wrapper" 2>/dev/null; then
+    local probe="${default_home}/wrapper/.write-test-$$"
+    if touch "${probe}" 2>/dev/null; then
+      rm -f "${probe}" 2>/dev/null || true
+      return
+    fi
+  fi
+
+  export GRADLE_USER_HOME="${ROOT_DIR}/.gradle-home"
+  mkdir -p "${GRADLE_USER_HOME}"
+  echo "GRADLE_USER_HOME is not writable under \$HOME; using ${GRADLE_USER_HOME}"
+}
+
+ensure_gradle_user_home
+
 echo "Downloading ${URL}"
 curl -L -o "${TMP_DIR}/gradle.zip" "${URL}"
 unzip -q "${TMP_DIR}/gradle.zip" -d "${TMP_DIR}"

@@ -4,12 +4,12 @@ plugins {
 }
 
 android {
-  namespace = "com.example.phonetransferhelper"
+  namespace = "dev.madsens.phonetransfer.helper"
   compileSdk = 34
 
   defaultConfig {
-    applicationId = "com.example.phonetransferhelper"
-    minSdk = 26
+    applicationId = "dev.madsens.phonetransfer.helper"
+    minSdk = 24
     targetSdk = 34
     versionCode = 1
     versionName = "0.1.0"
@@ -59,4 +59,3 @@ dependencies {
 
   debugImplementation("androidx.compose.ui:ui-tooling")
 }
-

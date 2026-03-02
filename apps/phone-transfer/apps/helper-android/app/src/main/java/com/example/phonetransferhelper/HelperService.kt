@@ -1,4 +1,4 @@
-package com.example.phonetransferhelper
+package dev.madsens.phonetransfer.helper
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -40,14 +40,14 @@ class HelperService : Service() {
     if (Build.VERSION.SDK_INT >= 26) {
       val channel = NotificationChannel(
         CHANNEL_ID,
-        "Phone Transfer Helper",
+        "Portlune Helper",
         NotificationManager.IMPORTANCE_LOW
       )
       nm.createNotificationChannel(channel)
     }
 
     return NotificationCompat.Builder(this, CHANNEL_ID)
-      .setContentTitle("Phone Transfer Helper")
+      .setContentTitle("Portlune Helper")
       .setContentText("Ready for desktop connection")
       .setSmallIcon(android.R.drawable.stat_sys_upload)
       .setOngoing(true)

@@ -1,6 +1,19 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Sora:wght@600;700;800&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --app-ink: #1f2932;
+  --app-muted: #506170;
+  --app-bg-a: #edf3f8;
+  --app-bg-b: #edf6f2;
+  --app-bg-c: #fbf7ef;
+  --app-ring: rgba(32, 82, 74, 0.2);
+  --card-bg: rgba(255, 255, 255, 0.82);
+  --card-ring: rgba(26, 45, 62, 0.12);
+}
 
 html,
 body {
@@ -8,25 +21,55 @@ body {
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
-  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+  color: var(--app-ink);
+  background:
+    radial-gradient(1000px 600px at -4% -8%, rgba(14, 116, 144, 0.16), transparent 56%),
+    radial-gradient(900px 520px at 104% -10%, rgba(234, 88, 12, 0.12), transparent 58%),
+    radial-gradient(780px 460px at 54% 112%, rgba(22, 163, 74, 0.12), transparent 60%),
+    linear-gradient(150deg, var(--app-bg-a), var(--app-bg-b) 45%, var(--app-bg-c));
+  @apply antialiased;
+  font-family: "Manrope", "SF Pro Display", "Segoe UI", sans-serif;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(17, 24, 39, 0.07) 0.55px, transparent 0.55px);
+  background-size: 3px 3px;
+  opacity: 0.23;
+  z-index: -1;
+}
+
+#root {
+  min-height: 100%;
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Sora", "Manrope", sans-serif;
+  letter-spacing: -0.015em;
 }
 
 ::selection {
-  background: rgba(56, 182, 255, 0.28);
+  background: rgba(20, 184, 166, 0.28);
 }
 
 /* Slightly nicer defaults for form controls */
 select,
 input[type="text"],
 input[type="number"] {
-  @apply rounded-xl border border-slate-200/70 bg-white px-3 py-2 text-sm text-slate-900 outline-none shadow-sm;
+  @apply rounded-xl border bg-white/85 px-3 py-2 text-sm text-slate-800 outline-none backdrop-blur-sm;
+  border-color: rgba(38, 70, 56, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 select:focus,
 input[type="text"]:focus,
 input[type="number"]:focus {
-  @apply ring-2 ring-sky-400/50;
+  @apply ring-2 ring-teal-500/35;
 }
 
 /* Scrollbars (WebKit) */
@@ -35,10 +78,45 @@ input[type="number"]:focus {
   height: 10px;
 }
 *::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(56, 89, 76, 0.35);
   border-radius: 999px;
-  border: 2px solid rgba(248, 250, 252, 1);
+  border: 2px solid rgba(241, 245, 239, 1);
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.45);
+  background: rgba(46, 79, 66, 0.5);
+}
+
+.app-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-ring);
+  border-radius: 24px;
+  box-shadow: 0 30px 70px -50px rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(8px);
+}
+
+.app-shell {
+  border: 1px solid var(--card-ring);
+  background: linear-gradient(175deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.56));
+  border-radius: 32px;
+  box-shadow: 0 36px 70px -52px rgba(15, 23, 42, 0.5);
+  overflow: hidden;
+}
+
+@media (max-width: 1024px) {
+  .app-shell {
+    border-radius: 24px;
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    background:
+      radial-gradient(760px 460px at -8% -8%, rgba(14, 116, 144, 0.16), transparent 58%),
+      radial-gradient(620px 380px at 108% -14%, rgba(234, 88, 12, 0.12), transparent 60%),
+      linear-gradient(158deg, var(--app-bg-a), var(--app-bg-b) 46%, var(--app-bg-c));
+  }
+
+  .app-shell {
+    border-radius: 18px;
+  }
 }
