@@ -4,7 +4,10 @@ import { attachHandoffPackage } from "../src/transfer/handoff";
 import { buildTransferReport } from "../src/transfer/report";
 import { buildDeviceHealthSuite } from "../src/diagnostics/healthSuite";
 import { buildDiagnosticsExport } from "../src/diagnostics/export";
+import { decodeHelperCounts, decodeHelperHealth } from "../src/helper/contracts";
+import { getHelperCompatibilityError } from "../src/helper/health";
 import { formatHelperSetupError } from "../src/helper/compat";
+import { APP_PREFERENCE_DEFAULTS, readAppPreferences, writeAppPreference, type StorageLike } from "../src/settings/preferences";
 import { canContinueFrom, createInitialWizardState, wizardReducer } from "../src/wizard/state";
 
 function assert(condition: unknown, message: string) {
@@ -224,6 +227,85 @@ function testDiagnosticsExportCarriesBatteryAndHealthData() {
   assert(payload.healthSuite?.modules.length === 6, "diagnostics export should include health suite modules");
 }
 
+function testReadAppPreferencesAppliesDefaultsAndOverrides() {
+  const store = new Map<string, string>([
+    ["phone_transfer_ui_compact_mode", "1"],
+    ["phone_transfer_ios_scan_interval_sec", "999"],
+    ["phone_transfer_transfer_default_cleanup", "1"]
+  ]);
+  const storage: StorageLike = {
+    getItem(key) {
+      return store.get(key) ?? null;
+    },
+    setItem() {}
+  };
+  const prefs = readAppPreferences(storage, false, false);
+  assert(prefs.uiCompactMode === true, "persisted compact mode should be loaded");
+  assert(prefs.transferDefaultCleanupMode === true, "persisted cleanup default should be loaded");
+  assert(prefs.iosScanIntervalSec === APP_PREFERENCE_DEFAULTS.iosScanIntervalSec, "invalid scan interval should fall back to default");
+}
+
+function testWriteAppPreferenceSerializesBooleans() {
+  const written = new Map<string, string>();
+  const storage: StorageLike = {
+    getItem() {
+      return null;
+    },
+    setItem(key, value) {
+      written.set(key, value);
+    }
+  };
+  writeAppPreference(storage, "ui_reduced_motion", true);
+  writeAppPreference(storage, "ios_scan_interval_sec", 15);
+  assert(written.get("phone_transfer_ui_reduced_motion") === "1", "boolean preference should be written as 1/0");
+  assert(written.get("phone_transfer_ios_scan_interval_sec") === "15", "numeric preference should be written as text");
+}
+
+function testDecodeHelperHealthCarriesSchemaVersion() {
+  const decoded = decodeHelperHealth({
+    ok: true,
+    status: 200,
+    body: JSON.stringify({ ok: true, version: "0.1.0", schemaVersion: 1 })
+  });
+  assert(decoded.ok === true, "health decoder should preserve ok status");
+  assert(decoded.schemaVersion === 1, "health decoder should expose schema version");
+  assert(decoded.version === "0.1.0", "health decoder should expose helper version");
+}
+
+function testDecodeHelperCountsPreservesTransportErrorText() {
+  const decoded = decodeHelperCounts({
+    ok: false,
+    status: 503,
+    body: "",
+    error: "helper unavailable"
+  });
+  assert(decoded.ok === false, "counts decoder should preserve failed transport state");
+  assert(decoded.bodyText === "helper unavailable", "counts decoder should surface transport error text");
+}
+
+function testHelperCompatibilityRejectsSchemaMismatch() {
+  const err = getHelperCompatibilityError({
+    ok: true,
+    status: 200,
+    version: "0.1.0",
+    schemaVersion: 99,
+    bodyText: "{\"ok\":true}"
+  });
+  assert(err?.includes("incompatible"), "schema mismatch should produce upgrade guidance");
+  assert(err?.includes("99"), "schema mismatch should include installed schema version");
+}
+
+function testHelperCompatibilityAllowsReachableMatchingSchema() {
+  const err = getHelperCompatibilityError({
+    ok: true,
+    status: 200,
+    version: "0.1.0",
+    schemaVersion: 1,
+    bodyText: "{\"ok\":true}"
+  });
+  assert(err == null, "matching schema should be treated as compatible");
+}
+
 function run() {
   const tests = [
     testCanContinueSetupRequiresHelperReady,
@@ -239,7 +321,13 @@ function run() {
     testBuildTransferReportCloneSetupForSmsSuccess,
     testBuildTransferReportCloneSetupForSmsFailure,
     testDeviceHealthSuiteDetectsWarningsAndFailures,
-    testDiagnosticsExportCarriesBatteryAndHealthData
+    testDiagnosticsExportCarriesBatteryAndHealthData,
+    testReadAppPreferencesAppliesDefaultsAndOverrides,
+    testWriteAppPreferenceSerializesBooleans,
+    testDecodeHelperHealthCarriesSchemaVersion,
+    testDecodeHelperCountsPreservesTransportErrorText,
+    testHelperCompatibilityRejectsSchemaMismatch,
+    testHelperCompatibilityAllowsReachableMatchingSchema
   ];
   for (const t of tests) t();
   console.log(`[logic.spec] ${tests.length} tests passed`);

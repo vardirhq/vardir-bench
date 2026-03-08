@@ -114,7 +114,7 @@ class LocalHttpServer(private val context: Context) {
   private fun route(method: String, path: String, bodyText: String?): Pair<Int, JSONObject> {
     if (method == "GET") {
       return when (path) {
-        "/v1/health" -> 200 to JSONObject().put("ok", true).put("version", "0.1.0")
+        "/v1/health" -> 200 to JSONObject().put("ok", true).put("version", "0.1.0").put("schemaVersion", HELPER_API_SCHEMA_VERSION)
         "/v1/session" -> {
           val last = lastDesktopSeenAtMs.get()
           val now = System.currentTimeMillis()
@@ -454,5 +454,6 @@ class LocalHttpServer(private val context: Context) {
 
   companion object {
     private const val TAG = "PhoneTransferHelper"
+    private const val HELPER_API_SCHEMA_VERSION = 1
   }
 }

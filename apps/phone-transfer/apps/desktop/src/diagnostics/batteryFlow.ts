@@ -1,4 +1,5 @@
 import { adbShell } from "../native/adb";
+import { getHelperCompatibilityError } from "../helper/health";
 import {
   adbForwardHelperPort,
   adbGrantHelperPermissions,
@@ -48,7 +49,7 @@ export async function runBatteryDiagnosticFlow(params: {
 
   if (workflowMode === "diagnostics" && which === "source" && deviceId.startsWith("adb:")) {
     const initialHealth = await helperHealthCheck(localPort).catch(() => ({ ok: false, status: null as number | null }));
-    if (!initialHealth.ok) {
+    if (getHelperCompatibilityError(initialHealth)) {
       setMsg(which, "Helper link unavailable. Reconnecting…");
       try {
         await adbLaunchHelper(deviceId);
@@ -56,8 +57,9 @@ export async function runBatteryDiagnosticFlow(params: {
         await adbForwardHelperPort(deviceId, localPort);
         await sleep(200);
         const retryHealth = await helperHealthCheck(localPort);
-        if (!retryHealth.ok) {
-          setMsg(which, "Helper is not reachable. Go back one step and tap Retry in setup.");
+        const retryError = getHelperCompatibilityError(retryHealth);
+        if (retryError) {
+          setMsg(which, retryError);
           return;
         }
         setHelperReady(which, true);
@@ -209,8 +211,9 @@ export async function runBatteryDiagnosticFlow(params: {
       await adbForwardHelperPort(deviceId, localPort);
       await sleep(300);
       const health = await helperHealthCheck(localPort).catch(() => ({ ok: false, status: null as number | null, bodyText: "" }));
-      if (!health.ok) {
-        setMsg(which, `Helper still unreachable after reinstall. ${health.bodyText ?? "Go back and retry setup."}`);
+      const healthError = getHelperCompatibilityError(health);
+      if (healthError) {
+        setMsg(which, `Helper still unavailable after reinstall. ${healthError}`);
         return;
       }
       setHelperReady(which, true);

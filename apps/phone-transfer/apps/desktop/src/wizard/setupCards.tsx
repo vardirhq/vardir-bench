@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { PiCheckCircleFill, PiHourglassHighFill, PiPlugChargingFill, PiSparkleFill } from "react-icons/pi";
 import type { DeviceConnectionStatus, DeviceInfo } from "../model/types";
 import { HELPER_MIN_SDK, estimateApiLevel } from "../helper/compat";
+import type { HelperHealthStatus } from "../helper/contracts";
 import { Button } from "../ui/primitives";
 
 export type HelperLinkState = {
@@ -48,7 +49,7 @@ export function SetupConnectionCard({
   helperReady: boolean;
   linkState: HelperLinkState;
   helperMsg: string | null;
-  helperHealth: { ok: boolean; status: number | null; version?: string; bodyText?: string } | null;
+  helperHealth: HelperHealthStatus | null;
   onRetry: () => void;
   advanced: ReactNode;
 }) {
@@ -98,30 +99,28 @@ export function SetupConnectionCard({
   const Icon = statusIcon;
 
   return (
-    <div className="relative overflow-hidden rounded-[30px] bg-[linear-gradient(165deg,rgba(255,255,255,0.96),rgba(244,250,255,0.9))] p-6 ring-1 ring-slate-300/70 shadow-[0_30px_70px_-52px_rgba(15,23,42,0.7)] backdrop-blur-sm sm:p-8">
-      <div className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-cyan-400/15 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-20 -left-10 h-44 w-44 rounded-full bg-emerald-400/10 blur-3xl" />
+    <div className="rounded-[18px] bg-white p-5 ring-1 ring-slate-300">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-stone-500">Setup</div>
-          <div className="mt-2 text-base font-semibold text-stone-900">{title}</div>
+          <div className="mt-1 text-base font-semibold text-stone-900">{title}</div>
           <div className="mt-1 truncate text-sm text-stone-600">{deviceLabel}</div>
         </div>
         <div className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.08em] ring-1 ${toneClass}`}>{overallLabel}</div>
       </div>
 
-      <div className="relative mt-5 overflow-hidden rounded-3xl bg-white/85 p-5 ring-1 ring-slate-300/70">
-        <div className="flex items-start gap-4 sm:items-center">
+      <div className="mt-4 rounded-[16px] bg-slate-50 p-4 ring-1 ring-slate-200">
+        <div className="flex items-start gap-3 sm:items-center">
           <motion.div
-            className={`grid h-14 w-14 shrink-0 place-items-center rounded-2xl ring-1 ${toneClass}`}
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ring-1 ${toneClass}`}
             animate={{ scale: [1, 1.08, 1], rotate: [0, -3, 0, 3, 0] }}
             transition={{ duration: helperReady ? 2.4 : 1.8, repeat: Number.POSITIVE_INFINITY, ease: "easeInOut" }}
           >
-            <Icon size={28} />
+            <Icon size={22} />
           </motion.div>
           <div className="min-w-0">
-            <div className={`text-2xl font-extrabold tracking-tight sm:text-3xl ${headlineClass}`}>{overallLabel}</div>
-            <div className="mt-1 text-sm text-slate-700 sm:text-base">{mainInstruction}</div>
+            <div className={`text-lg font-bold tracking-tight ${headlineClass}`}>{overallLabel}</div>
+            <div className="mt-1 text-sm leading-5 text-slate-700">{mainInstruction}</div>
           </div>
         </div>
       </div>
@@ -132,7 +131,7 @@ export function SetupConnectionCard({
         : null}
       {!helperBusy && !unsupportedBySdk && linkState.lastPingError ? <div className="mt-1 truncate text-xs text-rose-700">Last error: {linkState.lastPingError}</div> : null}
 
-      <div className="mt-5 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="secondary" disabled={actionDisabled} onClick={onRetry}>
           {actionLabel}
         </Button>

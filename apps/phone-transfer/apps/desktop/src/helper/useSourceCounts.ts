@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { getHelperCompatibilityError } from "./health";
 import { SOURCE_HELPER_LOCAL_PORT, helperGetCounts, helperHealthCheck } from "../native/helper";
 
 type Counts = { contacts?: number | null; photos?: number | null; videos?: number | null; music?: number | null; sms?: number | null } | null;
@@ -28,9 +29,10 @@ export function useSourceCounts(params: UseSourceCountsParams) {
         setSourceCountsMsg("Reading source data…");
         const h = await helperHealthCheck(SOURCE_HELPER_LOCAL_PORT);
         if (canceled) return;
-        if (!h.ok) {
+        const compatibilityError = getHelperCompatibilityError(h);
+        if (compatibilityError) {
           setSourceCounts(null);
-          setSourceCountsMsg("Helper not reachable. Go back to set up the source phone.");
+          setSourceCountsMsg(compatibilityError);
           return;
         }
         const r = await helperGetCounts(SOURCE_HELPER_LOCAL_PORT);

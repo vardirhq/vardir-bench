@@ -18,8 +18,8 @@ export function StepList({
   onStepClick?: (index: number) => void;
 }) {
   return (
-    <nav className="rounded-[28px] bg-[linear-gradient(165deg,rgba(255,255,255,0.96),rgba(240,249,255,0.82))] p-3 sm:p-4 ring-1 ring-slate-300/65 shadow-[0_28px_55px_-42px_rgba(15,23,42,0.75)] backdrop-blur-sm">
-      <div className="px-2 pb-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-500">Journey</div>
+    <nav className="rounded-[30px] bg-[linear-gradient(180deg,rgba(255,252,247,0.92),rgba(244,248,245,0.82))] p-3 sm:p-4 ring-1 ring-slate-300/60 shadow-[0_30px_60px_-44px_rgba(15,23,42,0.42)] backdrop-blur-md">
+      <div className="px-2 pb-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-500">Journey</div>
       <ol className="space-y-1">
         {steps.map((s, i) => {
           const done = i < currentIndex;
@@ -33,7 +33,9 @@ export function StepList({
                 onClick={() => onStepClick?.(i)}
                 className={[
                   "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition",
-                  current ? "bg-gradient-to-r from-cyan-50 to-emerald-50 ring-1 ring-cyan-300/70 shadow-[0_10px_24px_-20px_rgba(6,182,212,0.8)]" : "hover:bg-white/90",
+                  current
+                    ? "bg-[linear-gradient(135deg,rgba(226,243,241,0.98),rgba(250,244,232,0.96))] ring-1 ring-cyan-300/50 shadow-[0_16px_28px_-24px_rgba(15,110,127,0.55)]"
+                    : "hover:bg-white/90",
                   clickable ? "" : "cursor-not-allowed opacity-60 hover:bg-transparent"
                 ].join(" ")}
                 aria-current={current ? "step" : undefined}
@@ -42,10 +44,10 @@ export function StepList({
                   className={[
                     "grid h-8 w-8 shrink-0 place-items-center rounded-full border text-sm font-extrabold",
                     current
-                        ? "border-cyan-300 bg-white text-slate-900"
+                        ? "border-cyan-300/70 bg-white text-slate-900"
                         : done
-                        ? "border-emerald-300/70 bg-emerald-50 text-emerald-700"
-                        : "border-slate-300/70 bg-white text-slate-600"
+                        ? "border-emerald-300/70 bg-emerald-50/90 text-emerald-700"
+                        : "border-slate-300/60 bg-white/90 text-slate-600"
                   ].join(" ")}
                   aria-hidden="true"
                 >
@@ -81,38 +83,26 @@ export function WelcomeScreen({
   onChooseDiagnosticsTrack: (track: "battery" | "health") => void;
 }) {
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-3">
-      <section className="relative overflow-hidden rounded-3xl bg-[linear-gradient(135deg,rgba(11,32,52,0.94),rgba(18,85,96,0.92)52%,rgba(11,63,52,0.9))] p-5 text-white ring-1 ring-cyan-900/35 shadow-[0_32px_64px_-44px_rgba(2,12,27,0.9)]">
-        <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-cyan-300/35 blur-2xl" />
-        <div className="pointer-events-none absolute -left-8 -bottom-10 h-28 w-28 rounded-full bg-emerald-300/25 blur-2xl" />
-        <div className="relative">
-          <div className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-cyan-100/90">Phone Transfer Assistant</div>
-          <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Choose workflow</h2>
-          <p className="mt-1 text-sm text-cyan-100/85">Transfer for migration, Diagnostics for checks first.</p>
-        </div>
+    <div className="mx-auto w-full max-w-4xl space-y-4">
+      <section className="rounded-[24px] bg-white px-6 py-6 ring-1 ring-slate-300 shadow-sm">
+        <div className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-500">Phone Transfer Assistant</div>
+        <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Choose a workflow</h2>
+        <p className="mt-2 max-w-[58ch] text-sm leading-6 text-slate-600">Start a transfer, run intake checks, or open iOS utilities. Advanced actions stay inside each workflow.</p>
       </section>
 
-      <section className="grid items-start gap-3 sm:grid-cols-2">
-        <div
-          className={[
-            "group relative overflow-hidden rounded-3xl p-5 text-left ring-1 transition duration-200",
-            selectedMode === "transfer"
-              ? "bg-[linear-gradient(165deg,rgba(240,253,250,0.98),rgba(224,242,254,0.94))] ring-cyan-400 shadow-[0_24px_44px_-30px_rgba(14,116,144,0.75)]"
-              : "bg-[linear-gradient(165deg,rgba(255,255,255,0.95),rgba(236,253,245,0.76))] ring-slate-300/70 shadow-[0_16px_34px_-26px_rgba(15,23,42,0.6)] hover:-translate-y-0.5 hover:ring-cyan-300"
-          ].join(" ")}
-        >
-          <div className="pointer-events-none absolute -right-8 -top-8 h-20 w-20 rounded-full bg-cyan-200/45 blur-2xl transition group-hover:bg-cyan-300/55" />
+      <section className="grid items-start gap-4 md:grid-cols-2">
+        <div className={["rounded-[22px] bg-white p-5 ring-1 transition", selectedMode === "transfer" ? "ring-blue-400 shadow-sm" : "ring-slate-300 hover:ring-slate-400"].join(" ")}>
           <button type="button" onClick={onChooseTransferMenu} className="w-full text-left" aria-expanded={selectedMode === "transfer"}>
             <div className="flex items-start justify-between gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-200/80">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-700 ring-1 ring-slate-200">
                 <PiPhoneCallBold size={20} />
               </span>
-              <span className={["grid h-6 w-6 place-items-center rounded-full text-xs font-black", selectedMode === "transfer" ? "bg-cyan-600 text-white" : "bg-slate-100 text-slate-400"].join(" ")}>
-                {selectedMode === "transfer" ? "✓" : ""}
+              <span className={["inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em]", selectedMode === "transfer" ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200" : "bg-slate-100 text-slate-500 ring-1 ring-slate-200"].join(" ")}>
+                {selectedMode === "transfer" ? "Selected" : "Available"}
               </span>
             </div>
             <div className="mt-4 text-lg font-bold text-slate-900">Transfer</div>
-            <div className="mt-1 text-sm text-slate-600">Guided source-to-target migration flow.</div>
+            <div className="mt-1 text-sm text-slate-600">Move content from one device to another or save a backup to the desk.</div>
           </button>
           <AnimatePresence initial={false}>
             {selectedMode === "transfer" ? (
@@ -122,28 +112,28 @@ export function WelcomeScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.18, ease: "easeOut" }}
-                className="mt-4 border-t border-cyan-200/80 pt-3"
+                className="mt-4 border-t border-slate-200 pt-4"
               >
-                <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-cyan-700">Transfer Options</div>
+                <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-500">Transfer options</div>
                 <div className="mt-2 grid gap-2">
                   <button
                     type="button"
                     onClick={onStartTransfer}
-                    className="rounded-xl bg-white/92 px-4 py-3 text-left ring-1 ring-cyan-200/80 transition hover:-translate-y-0.5 hover:ring-cyan-300"
+                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="text-sm font-semibold text-slate-900">Android Phone Transfer</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenIosFlow("clone")}
-                    className="rounded-xl bg-white/92 px-4 py-3 text-left ring-1 ring-cyan-200/80 transition hover:-translate-y-0.5 hover:ring-cyan-300"
+                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="text-sm font-semibold text-slate-900">iOS to iOS Clone</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenIosFlow("backup_restore")}
-                    className="rounded-xl bg-white/92 px-4 py-3 text-left ring-1 ring-cyan-200/80 transition hover:-translate-y-0.5 hover:ring-cyan-300"
+                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="text-sm font-semibold text-slate-900">iOS Backup & Restore</div>
                   </button>
@@ -153,22 +143,14 @@ export function WelcomeScreen({
           </AnimatePresence>
         </div>
 
-        <div
-          className={[
-            "relative overflow-hidden rounded-3xl bg-white/95 p-5 text-left ring-1 transition duration-200",
-            selectedMode === "diagnostics"
-              ? "bg-[linear-gradient(165deg,rgba(255,247,237,0.98),rgba(255,237,213,0.94))] ring-orange-300 shadow-[0_24px_44px_-30px_rgba(194,65,12,0.72)]"
-              : "bg-[linear-gradient(165deg,rgba(255,255,255,0.95),rgba(255,247,237,0.78))] ring-slate-300/70 shadow-[0_16px_34px_-26px_rgba(15,23,42,0.6)]"
-          ].join(" ")}
-        >
-          <div className="pointer-events-none absolute -right-8 -top-8 h-20 w-20 rounded-full bg-orange-200/45 blur-2xl" />
+        <div className={["rounded-[22px] bg-white p-5 ring-1 transition", selectedMode === "diagnostics" ? "ring-blue-400 shadow-sm" : "ring-slate-300 hover:ring-slate-400"].join(" ")}>
           <button type="button" onClick={onChooseDiagnostics} className="w-full text-left" aria-expanded={selectedMode === "diagnostics"}>
             <div className="flex items-start justify-between gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-50 text-orange-700 ring-1 ring-orange-200/80">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-700 ring-1 ring-slate-200">
                 <PiHeartbeatBold size={20} />
               </span>
-              <span className={["grid h-6 w-6 place-items-center rounded-full text-xs font-black", selectedMode === "diagnostics" ? "bg-orange-600 text-white" : "bg-slate-100 text-slate-400"].join(" ")}>
-                {selectedMode === "diagnostics" ? "✓" : ""}
+              <span className={["inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em]", selectedMode === "diagnostics" ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200" : "bg-slate-100 text-slate-500 ring-1 ring-slate-200"].join(" ")}>
+                {selectedMode === "diagnostics" ? "Selected" : "Available"}
               </span>
             </div>
             <div className="mt-4 text-lg font-bold text-slate-900">Diagnostics</div>
@@ -182,41 +164,41 @@ export function WelcomeScreen({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.18, ease: "easeOut" }}
-                className="mt-4 border-t border-orange-200/80 pt-3"
+                className="mt-4 border-t border-slate-200 pt-4"
               >
-                <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-orange-700">Diagnostic Track</div>
+                <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-500">Diagnostic track</div>
                 <div className="mt-2 grid gap-2">
                   <button
                     type="button"
                     onClick={() => onChooseDiagnosticsTrack("battery")}
-                    className="rounded-xl bg-white/92 px-4 py-3 text-left ring-1 ring-orange-200/80 transition hover:-translate-y-0.5 hover:ring-orange-300"
+                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-slate-900">Battery Drain Test</span>
-                      <PiBatteryChargingVerticalFill size={16} className="text-orange-700" />
+                      <PiBatteryChargingVerticalFill size={16} className="text-slate-500" />
                     </div>
                   </button>
                   <button
                     type="button"
                     onClick={() => onChooseDiagnosticsTrack("health")}
-                    className="rounded-xl bg-white/92 px-4 py-3 text-left ring-1 ring-orange-200/80 transition hover:-translate-y-0.5 hover:ring-orange-300"
+                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-slate-900">Charging Check</span>
-                      <PiGaugeBold size={16} className="text-orange-700" />
+                      <PiGaugeBold size={16} className="text-slate-500" />
                     </div>
                   </button>
                 </div>
-                <div className="mt-3 border-t border-orange-200/80 pt-3">
+                <div className="mt-3 border-t border-slate-200 pt-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-orange-700">iOS Utilities</div>
+                    <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-500">iOS utilities</div>
                     <div className="text-[10px] font-semibold text-slate-500">{iosSummaryLabel}</div>
                   </div>
                   <div className="mt-2 grid gap-2">
                     <button
                       type="button"
                       onClick={() => onOpenIosFlow("readiness")}
-                      className="rounded-xl bg-white/92 px-4 py-3 text-left ring-1 ring-orange-200/80 transition hover:-translate-y-0.5 hover:ring-orange-300"
+                      className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold text-slate-900">iOS Readiness</span>
@@ -226,7 +208,7 @@ export function WelcomeScreen({
                     <button
                       type="button"
                       onClick={() => onOpenIosFlow("firmware")}
-                      className="rounded-xl bg-white/92 px-4 py-3 text-left ring-1 ring-orange-200/80 transition hover:-translate-y-0.5 hover:ring-orange-300"
+                      className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
                     >
                       <div className="text-sm font-semibold text-slate-900">iOS Update & Repair</div>
                     </button>
@@ -1349,7 +1331,7 @@ export function DevicePicker({
   emptyHint,
   extras
 }: {
-  title: string;
+  title?: string;
   devices: Array<{
     info: DeviceInfo;
     status: "connected" | "unauthorized" | "offline" | "empty";
@@ -1362,7 +1344,7 @@ export function DevicePicker({
   extras?: ReactNode;
 }) {
   const cards = (
-    <div className="grid gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {devices.map((d) => {
         const tone = d.status === "connected" ? "good" : d.status === "unauthorized" ? "warn" : d.status === "offline" ? "bad" : "neutral";
         const statusLabel =
@@ -1379,12 +1361,12 @@ export function DevicePicker({
             disabled={disabled}
             onClick={() => onSelect(d.info.id)}
             className={[
-              "w-full overflow-hidden rounded-[28px] bg-[linear-gradient(165deg,rgba(255,255,255,0.96),rgba(240,249,255,0.72))] text-left ring-1 transition backdrop-blur-sm",
-              selected ? "ring-cyan-400/75 shadow-[0_22px_44px_-30px_rgba(6,182,212,0.85)]" : "ring-emerald-900/15",
-              disabled ? "opacity-60" : "hover:ring-teal-500/35"
+              "w-full overflow-hidden rounded-[18px] bg-white text-left ring-1 transition",
+              selected ? "ring-blue-400 shadow-sm" : "ring-slate-300",
+              disabled ? "opacity-60" : "hover:bg-slate-50 hover:ring-slate-400"
             ].join(" ")}
           >
-            <div className="bg-gradient-to-br from-white via-slate-50 to-cyan-50/40 px-5 py-5 sm:px-6 sm:py-6 ring-1 ring-inset ring-slate-300/65">
+            <div className="bg-slate-50 px-4 py-4 ring-1 ring-inset ring-slate-200/80">
               <div className="flex items-start justify-between gap-3">
                 <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-stone-500">Phone</div>
                 <Badge tone={tone} label={statusLabel} />
@@ -1392,14 +1374,14 @@ export function DevicePicker({
               <div className="mt-2">
                 <Badge tone={helperTone} label={helperLabel} />
               </div>
-              <div className="mt-4 grid place-items-center">
-                <SmartphoneIllustration className="h-20 w-20" />
+              <div className="mt-3 grid place-items-center">
+                <SmartphoneIllustration className="h-14 w-14" />
               </div>
             </div>
 
-            <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5">
+            <div className="px-4 pb-4 pt-3">
               <div className="min-w-0">
-                <div className="truncate text-lg font-extrabold tracking-tight text-stone-900">{d.info.name}</div>
+                <div className="truncate text-base font-bold tracking-tight text-stone-900">{d.info.name}</div>
                 <div className="mt-1 truncate text-sm text-stone-600">
                   {d.info.model} • Android {d.info.androidVersion}
                 </div>
@@ -1415,10 +1397,10 @@ export function DevicePicker({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <div className="text-2xl font-extrabold tracking-tight text-stone-900">{title}</div>
+      {title ? <div className="text-2xl font-extrabold tracking-tight text-stone-900">{title}</div> : null}
       {devices.length === 0 ? (
         <div className="space-y-3">
-          <div className="rounded-3xl bg-stone-100/80 p-6 text-base font-semibold text-stone-700 ring-1 ring-emerald-900/10">{emptyHint}</div>
+          <div className="rounded-[18px] bg-slate-50 px-6 py-5 text-base font-semibold text-stone-700 ring-1 ring-slate-200">{emptyHint}</div>
           {extras ? <div className="grid gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-3">{extras}</div> : null}
         </div>
       ) : (

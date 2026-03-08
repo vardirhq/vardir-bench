@@ -1,4 +1,5 @@
 import type { ModuleResult, TransferModuleKey } from "../model/types";
+import { requireCompatibleHelper } from "../helper/health";
 import { joinPath, readTextFile, writeTextFile } from "../native/fs";
 import {
   adbRunAsCat,
@@ -62,7 +63,7 @@ export async function runContactsSmsModule(params: RunContactsSmsModuleParams): 
     if (sourceId.startsWith("adb:")) {
       if (!sourceHelperReady) throw new Error("Source helper app is not ready.");
       const h = await helperHealthCheck(SOURCE_HELPER_LOCAL_PORT);
-      if (!h.ok) throw new Error("Source helper API not reachable. Go back and re-run helper setup (service + port forward).");
+      requireCompatibleHelper(h);
       const exp = await helperExportContacts(SOURCE_HELPER_LOCAL_PORT);
       if (!exp.ok || !exp.runAsPath) throw new Error(exp.error ?? "Export contacts failed.");
       if (typeof exp.count === "number") setModuleProgress(mod.key, { total: exp.count, note: `Found ${exp.count.toLocaleString()} contacts` });
@@ -81,7 +82,7 @@ export async function runContactsSmsModule(params: RunContactsSmsModuleParams): 
     if (targetId.startsWith("adb:")) {
       if (!targetHelperReady) throw new Error("Target helper app is not ready.");
       const h = await helperHealthCheck(TARGET_HELPER_LOCAL_PORT);
-      if (!h.ok) throw new Error("Target helper API not reachable. Go back and re-run helper setup (service + port forward).");
+      requireCompatibleHelper(h);
       const imp = await helperImportContacts(TARGET_HELPER_LOCAL_PORT, contactsJsonText);
       if (!imp.ok) throw new Error(imp.error ?? "Import contacts failed.");
       setModuleProgress(mod.key, { done: (imp.inserted ?? 0) + (imp.skipped ?? 0) });
@@ -115,7 +116,7 @@ export async function runContactsSmsModule(params: RunContactsSmsModuleParams): 
     setModuleProgress(mod.key, { current: "Exporting from source..." });
     if (!sourceHelperReady) throw new Error("Source helper app is not ready.");
     const h = await helperHealthCheck(SOURCE_HELPER_LOCAL_PORT);
-    if (!h.ok) throw new Error("Source helper API not reachable. Go back and re-run helper setup (service + port forward).");
+    requireCompatibleHelper(h);
     const exp = await helperExportSms(SOURCE_HELPER_LOCAL_PORT);
     if (!exp.ok || !exp.runAsPath) throw new Error(exp.error ?? "Export SMS failed.");
     if (typeof exp.count === "number") setModuleProgress(mod.key, { total: exp.count, note: `Found ${exp.count.toLocaleString()} messages` });
@@ -134,9 +135,9 @@ export async function runContactsSmsModule(params: RunContactsSmsModuleParams): 
     if (!sourceHelperReady) throw new Error("Source helper app is not ready.");
     if (!targetHelperReady) throw new Error("Target helper app is not ready.");
     const hs = await helperHealthCheck(SOURCE_HELPER_LOCAL_PORT);
-    if (!hs.ok) throw new Error("Source helper API not reachable. Re-run source helper setup.");
+    requireCompatibleHelper(hs);
     const ht = await helperHealthCheck(TARGET_HELPER_LOCAL_PORT);
-    if (!ht.ok) throw new Error("Target helper API not reachable. Re-run target helper setup.");
+    requireCompatibleHelper(ht);
 
     const exp = await helperExportSms(SOURCE_HELPER_LOCAL_PORT);
     if (!exp.ok || !exp.runAsPath) throw new Error(exp.error ?? "Export SMS failed.");
@@ -161,7 +162,7 @@ export async function runContactsSmsModule(params: RunContactsSmsModuleParams): 
     setModuleProgress(mod.key, { current: "Reading backup JSON..." });
     if (!targetHelperReady) throw new Error("Target helper app is not ready.");
     const ht = await helperHealthCheck(TARGET_HELPER_LOCAL_PORT);
-    if (!ht.ok) throw new Error("Target helper API not reachable. Re-run target helper setup.");
+    requireCompatibleHelper(ht);
 
     const smsPath = joinPath(effectiveRestoreDir!, "sms.json");
     const smsJson = await readTextFile(smsPath);

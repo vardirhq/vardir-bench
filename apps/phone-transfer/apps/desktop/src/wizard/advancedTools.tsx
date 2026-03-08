@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { DeviceInfo } from "../model/types";
+import type { HelperHealthStatus } from "../helper/contracts";
+import { requireCompatibleHelper } from "../helper/health";
 import { Button } from "../ui/primitives";
 import { formatHelperSetupError } from "../helper/compat";
 import { adbLogcat } from "../native/helper";
@@ -34,7 +36,7 @@ export function HelperControls({
   localPort: number;
   externalBusy?: boolean;
   onMessage: (m: string | null) => void;
-  onHealth: (h: { ok: boolean; status: number | null; version?: string; bodyText?: string } | null) => void;
+  onHealth: (h: HelperHealthStatus | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [debugText, setDebugText] = useState<string | null>(null);
@@ -56,11 +58,7 @@ export function HelperControls({
   const runHealth = async () => {
     const h = await helperHealthCheck(localPort);
     onHealth(h);
-    if (!h.ok) {
-      const detail =
-        h.status === null ? h.bodyText ?? "Unknown network error." : `HTTP ${h.status}${h.bodyText ? ` — ${h.bodyText.slice(0, 200)}` : ""}`;
-      throw new Error(`Helper API not reachable (${detail}). Make sure the service is running and the port is forwarded.`);
-    }
+    requireCompatibleHelper(h);
   };
 
   const autoSetup = async () => {

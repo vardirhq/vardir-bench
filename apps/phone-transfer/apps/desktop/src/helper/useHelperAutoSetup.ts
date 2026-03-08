@@ -3,12 +3,12 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { Action } from "../wizard/state";
 import type { StepId } from "../wizard/steps";
 import type { HelperLinkState } from "../wizard/setupCards";
+import { requireCompatibleHelper } from "./health";
 import { resetHelperLinkFailures } from "./linkState";
 import { formatHelperSetupError } from "./compat";
 import { SOURCE_HELPER_LOCAL_PORT, TARGET_HELPER_LOCAL_PORT, helperHealthCheck, helperInstall } from "../native/helper";
 import { adbForwardHelperPort, adbGrantHelperPermissions, adbLaunchHelper, adbStartHelperService } from "../native/helper";
-
-type HelperHealth = { ok: boolean; status: number | null; version?: string; bodyText?: string };
+import type { HelperHealthStatus } from "./contracts";
 
 type UseHelperAutoSetupParams = {
   isTauri: boolean;
@@ -24,7 +24,7 @@ type UseHelperAutoSetupParams = {
   setHelperLinkByWhich: Dispatch<SetStateAction<{ source: HelperLinkState; target: HelperLinkState }>>;
   setHelperAutoBusyByWhich: Dispatch<SetStateAction<{ source: boolean; target: boolean }>>;
   setHelperMsgByWhich: Dispatch<SetStateAction<{ source: string | null; target: string | null }>>;
-  setHelperHealthByWhich: Dispatch<SetStateAction<{ source: HelperHealth | null; target: HelperHealth | null }>>;
+  setHelperHealthByWhich: Dispatch<SetStateAction<{ source: HelperHealthStatus | null; target: HelperHealthStatus | null }>>;
   dispatch: Dispatch<Action>;
   sleep: (ms: number) => Promise<void>;
 };
@@ -86,7 +86,9 @@ export function useHelperAutoSetup(params: UseHelperAutoSetupParams) {
         const initialHealth = await helperHealthCheck(localPort);
         if (canceled) return;
         setHelperHealthByWhich((prev) => ({ ...prev, [which]: initialHealth }));
-        if (initialHealth.ok) {
+        if (!initialHealth.ok) {
+          // Continue with setup path.
+        } else if (!initialHealth.schemaVersion || requireCompatibleHelper(initialHealth)) {
           dispatch({ type: "setHelperReady", which, ready: true });
           setHelperMsgByWhich((prev) => ({ ...prev, [which]: "Auto setup: helper already reachable." }));
           return;
@@ -131,10 +133,7 @@ export function useHelperAutoSetup(params: UseHelperAutoSetupParams) {
         const h = await helperHealthCheck(localPort);
         if (canceled) return;
         setHelperHealthByWhich((prev) => ({ ...prev, [which]: h }));
-        if (!h.ok) {
-          const detail = h.status === null ? h.bodyText ?? "Unknown network error." : `HTTP ${h.status}${h.bodyText ? ` — ${h.bodyText.slice(0, 200)}` : ""}`;
-          throw new Error(`Helper API not reachable (${detail}).`);
-        }
+        requireCompatibleHelper(h);
 
         dispatch({ type: "setHelperReady", which, ready: true });
         setHelperMsgByWhich((prev) => ({ ...prev, [which]: "Auto setup: done." }));

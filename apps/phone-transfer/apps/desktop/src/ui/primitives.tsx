@@ -12,13 +12,13 @@ export function Button({
   children: ReactNode;
 }) {
   const base =
-    "inline-flex h-11 items-center justify-center rounded-2xl px-5 text-base font-extrabold tracking-tight transition duration-150 focus:outline-none focus:ring-2 focus:ring-cyan-500/35 disabled:pointer-events-none disabled:opacity-50";
+    "inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-semibold tracking-tight transition duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:pointer-events-none disabled:opacity-50";
   const styles =
     variant === "primary"
-      ? "bg-gradient-to-r from-cyan-700 to-teal-700 text-white shadow-[0_18px_34px_-24px_rgba(14,116,144,0.9)] hover:from-cyan-600 hover:to-teal-600 active:from-cyan-700 active:to-teal-700"
+      ? "bg-blue-600 text-white ring-1 ring-blue-700/10 hover:bg-blue-700"
       : variant === "danger"
-        ? "bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-[0_18px_34px_-24px_rgba(225,29,72,0.9)] hover:from-rose-500 hover:to-rose-600 active:from-rose-600 active:to-rose-700"
-        : "bg-white/90 text-slate-700 ring-1 ring-inset ring-slate-300/80 backdrop-blur-sm hover:bg-white hover:ring-cyan-300/70 active:bg-white";
+        ? "bg-rose-600 text-white ring-1 ring-rose-700/10 hover:bg-rose-700"
+        : "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 hover:text-slate-900";
   return (
     <button type="button" disabled={disabled} onClick={onClick} className={[base, styles].join(" ")}>
       {children}
@@ -29,13 +29,13 @@ export function Button({
 export function Badge({ tone, label }: { tone: "good" | "warn" | "bad" | "neutral"; label: string }) {
   const cls =
     tone === "good"
-      ? "border-emerald-300/70 bg-emerald-50 text-emerald-800"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
       : tone === "warn"
-        ? "border-amber-300/70 bg-amber-50 text-amber-900"
+        ? "border-amber-200 bg-amber-50 text-amber-900"
         : tone === "bad"
-          ? "border-rose-300/70 bg-rose-50 text-rose-800"
-          : "border-slate-300/70 bg-slate-100 text-slate-700";
-  return <span className={["inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em]", cls].join(" ")}>{label}</span>;
+          ? "border-rose-200 bg-rose-50 text-rose-800"
+          : "border-slate-200 bg-slate-100 text-slate-700";
+  return <span className={["inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em]", cls].join(" ")}>{label}</span>;
 }
 
 export function Tip({ children }: { children: ReactNode }) {
@@ -63,8 +63,8 @@ export function Dot() {
 export function Progress({ value }: { value: number }) {
   const pct = `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-      <div className="h-full rounded-full bg-gradient-to-r from-cyan-600 via-teal-600 to-emerald-600 transition-all" style={{ width: pct }} />
+    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+      <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: pct }} />
     </div>
   );
 }
@@ -81,7 +81,7 @@ export function ToggleRow({
   description?: string;
 }) {
   return (
-    <label className="flex items-start justify-between gap-4 rounded-2xl bg-white/88 px-5 py-4 ring-1 ring-slate-300/70 backdrop-blur-sm">
+    <label className="flex items-start justify-between gap-4 rounded-2xl bg-white px-4 py-4 ring-1 ring-slate-300">
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-stone-900">{label}</span>
         {description ? <span className="mt-1 block text-sm text-stone-600">{description}</span> : null}
@@ -90,8 +90,8 @@ export function ToggleRow({
         type="button"
         onClick={onChange}
         className={[
-          "mt-0.5 h-6 w-11 rounded-full p-0.5 transition focus:outline-none focus:ring-2 focus:ring-cyan-500/35",
-          checked ? "bg-cyan-700" : "bg-stone-300"
+          "mt-0.5 h-6 w-11 rounded-full p-0.5 transition focus:outline-none focus:ring-2 focus:ring-blue-500/20",
+          checked ? "bg-blue-600" : "bg-slate-300"
         ].join(" ")}
         aria-pressed={checked}
       >
@@ -115,14 +115,14 @@ export function Dialog({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50">
-      <button type="button" className="absolute inset-0 bg-stone-900/45 backdrop-blur-[2px]" onClick={onClose} aria-label="Close dialog" />
+      <button type="button" className="absolute inset-0 bg-slate-900/30" onClick={onClose} aria-label="Close dialog" />
       <div className="absolute inset-x-0 top-16 mx-auto w-full max-w-[720px] px-6">
-        <div role="dialog" aria-modal="true" className="rounded-2xl bg-white/95 shadow-2xl ring-1 ring-slate-300/70 backdrop-blur-sm">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-200/90 px-6 py-4">
+        <div role="dialog" aria-modal="true" className="rounded-2xl bg-white shadow-2xl ring-1 ring-slate-300">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
             <div className="text-base font-semibold text-stone-900">{title}</div>
             <button
               type="button"
-              className="rounded-xl px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/35"
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
               onClick={onClose}
             >
               Close
@@ -151,7 +151,7 @@ export function Drawer({
       <button
         type="button"
         className={[
-          "absolute inset-0 bg-stone-900/45 backdrop-blur-[2px] transition-opacity",
+          "absolute inset-0 bg-slate-900/30 transition-opacity",
           open ? "opacity-100" : "opacity-0"
         ].join(" ")}
         onClick={onClose}
@@ -159,17 +159,17 @@ export function Drawer({
       />
       <div
         className={[
-          "absolute right-0 top-0 h-full w-full max-w-[440px] bg-white/95 shadow-2xl ring-1 ring-slate-300/70 backdrop-blur-sm transition-transform",
+          "absolute right-0 top-0 h-full w-full max-w-[440px] bg-white shadow-2xl ring-1 ring-slate-300 transition-transform",
           open ? "translate-x-0" : "translate-x-full"
         ].join(" ")}
         role="dialog"
         aria-modal="true"
       >
-        <div className="flex h-14 items-center justify-between gap-3 border-b border-slate-200/80 px-6">
+        <div className="flex h-14 items-center justify-between gap-3 border-b border-slate-200 px-6">
           <div className="text-base font-semibold text-stone-900">{title}</div>
           <button
             type="button"
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/35"
+            className="rounded-xl px-3 py-2 text-sm font-semibold text-stone-700 transition hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             onClick={onClose}
           >
             Close
