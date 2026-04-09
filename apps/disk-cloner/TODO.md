@@ -52,6 +52,11 @@ Use this file as the working checklist for the repository.
 - [x] Make the current project version explicit in the public docs
 - [x] Add a settings modal next to Refresh with persisted UI preferences
 - [x] Embed the tracked main screenshot in `README.md`
+- [x] Generate the packaged app icon set from the existing SVG logo
+- [x] Build the optimized Tauri desktop binary with the updated icon assets
+- [x] Add a native CachyOS/Arch pacman packaging recipe
+- [x] Add a local helper to build a `.pkg.tar.zst` package from the current working tree
+- [x] Harden the packaged launcher for KDE Plasma Wayland startup
 - [x] Keep this list updated while work is in progress
 
 ## Notes

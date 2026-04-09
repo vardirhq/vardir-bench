@@ -131,12 +131,32 @@ Desktop bundle:
 npm run tauri:build
 ```
 
+Native CachyOS / Arch package from the current working tree:
+
+```bash
+./packaging/cachyos/build-package.sh
+```
+
+This writes a real pacman package to `packaging/cachyos/` as
+`mldc-0.1.0-1-x86_64.pkg.tar.zst`.
+
+Install it with:
+
+```bash
+sudo pacman -U packaging/cachyos/mldc-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+On KDE Plasma Wayland, the packaged launcher automatically sets
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` to avoid the common WebKitGTK/Tauri
+`Error 71 (Protocol error) dispatching to Wayland display` crash on startup.
+
 ## Project structure
 
 - `src/` — React frontend, styling, and app flow
 - `src-tauri/` — Rust backend for device discovery, warnings, cloning, verification, and Tauri commands
 - `assets/` — app assets
 - `packaging/linux/` — Linux desktop entry template
+- `packaging/cachyos/` — native pacman packaging for CachyOS / Arch
 
 ## Development notes
 

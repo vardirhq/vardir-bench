@@ -65,3 +65,8 @@ All notable repository changes should be recorded here.
 - Made the current project version explicit in the README while keeping the app manifests aligned at `0.1.0`.
 - Added a settings modal beside Refresh with persisted preferences for default verification and background motion, plus basic runtime/app info.
 - Embedded the tracked main application screenshot at the top of the README.
+- Generated the full Tauri icon set from the existing `assets/mldc.svg` logo so the desktop app now uses the real project icon instead of the placeholder.
+- Built the optimized Tauri desktop binary against the updated icon assets for Linux use.
+- Added a native CachyOS/Arch `PKGBUILD` and local build helper that package the app as a real `.pkg.tar.zst` pacman package.
+- Added CachyOS/Arch package build and install instructions to the README.
+- Added a packaged launcher wrapper that sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` on Wayland sessions to avoid the common WebKitGTK/Tauri startup crash on KDE Plasma.
