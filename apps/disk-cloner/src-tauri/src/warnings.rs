@@ -13,12 +13,15 @@ pub fn build_clone_warnings(source: &DiskDevice, target: &DiskDevice) -> Vec<War
     }
 
     if target.size_bytes < source.size_bytes {
+        let shortfall = source.size_bytes - target.size_bytes;
         warnings.push(WarningItem {
             severity: WarningSeverity::Danger,
             code: "smaller-target",
             message: format!(
-                "Target is smaller than source ({} vs {}). `dd` will likely fail before completion.",
-                target.size_human, source.size_human
+                "Target is smaller than source by {} ({} vs {}). `dd` will likely fail before completion.",
+                format_warning_size(shortfall),
+                format_warning_size(target.size_bytes),
+                format_warning_size(source.size_bytes),
             ),
         });
     }
@@ -81,6 +84,11 @@ pub fn build_clone_warnings(source: &DiskDevice, target: &DiskDevice) -> Vec<War
     warnings
 }
 
+fn format_warning_size(bytes: u64) -> String {
+    let gib = bytes as f64 / 1024_f64.powi(3);
+    format!("{gib:.2} GiB ({bytes} bytes)")
+}
+
 #[cfg(test)]
 mod tests {
     use crate::models::{DiskDevice, PartitionInfo};
@@ -124,5 +132,42 @@ mod tests {
         assert!(warnings.iter().any(|w| w.code == "source-mounted"));
         assert!(warnings.iter().any(|w| w.code == "target-mounted"));
         assert!(warnings.iter().any(|w| w.code == "target-removable"));
+    }
+
+    #[test]
+    fn smaller_target_warning_uses_precise_sizes() {
+        let source = DiskDevice {
+            path: "/dev/sda".to_owned(),
+            name: "sda".to_owned(),
+            size_bytes: 62_085_935_104,
+            size_human: "57.8 GiB".to_owned(),
+            model: Some("USB A".to_owned()),
+            serial: Some("SRC".to_owned()),
+            removable: true,
+            transport: Some("usb".to_owned()),
+            mounted_partitions: Vec::new(),
+        };
+        let target = DiskDevice {
+            path: "/dev/sdb".to_owned(),
+            name: "sdb".to_owned(),
+            size_bytes: 62_085_410_816,
+            size_human: "57.8 GiB".to_owned(),
+            model: Some("USB B".to_owned()),
+            serial: Some("DST".to_owned()),
+            removable: true,
+            transport: Some("usb".to_owned()),
+            mounted_partitions: Vec::new(),
+        };
+
+        let warnings = super::build_clone_warnings(&source, &target);
+        let smaller_target = warnings
+            .iter()
+            .find(|warning| warning.code == "smaller-target")
+            .expect("expected smaller-target warning");
+
+        assert!(smaller_target.message.contains("524288 bytes"));
+        assert!(smaller_target.message.contains("62085410816 bytes"));
+        assert!(smaller_target.message.contains("62085935104 bytes"));
+        assert!(smaller_target.message.contains("bytes"));
     }
 }

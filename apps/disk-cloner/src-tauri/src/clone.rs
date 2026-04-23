@@ -108,9 +108,9 @@ fn run_clone_process(app: &AppHandle, config: &CloneConfig) -> CloneResult {
 
     let mut reader = BufReader::new(stderr);
     loop {
-        let mut line = String::new();
-        let bytes = match reader.read_line(&mut line) {
-            Ok(bytes) => bytes,
+        let line = match read_progress_record(&mut reader) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
             Err(err) => {
                 progress
                     .raw_output
@@ -127,10 +127,6 @@ fn run_clone_process(app: &AppHandle, config: &CloneConfig) -> CloneResult {
                 );
             }
         };
-
-        if bytes == 0 {
-            break;
-        }
 
         if cancellation_requested(app) {
             let _ = child.kill();
@@ -223,6 +219,37 @@ fn run_clone_process(app: &AppHandle, config: &CloneConfig) -> CloneResult {
     match run_verification(app, config, started_at, progress.raw_output.clone()) {
         Ok(result) => result,
         Err(result) => result,
+    }
+}
+
+fn read_progress_record<R: BufRead>(reader: &mut R) -> Result<Option<String>, std::io::Error> {
+    let mut buffer = Vec::new();
+
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if buffer.is_empty() {
+                return Ok(None);
+            }
+            return Ok(Some(String::from_utf8_lossy(&buffer).into_owned()));
+        }
+
+        if let Some(idx) = available.iter().position(|byte| *byte == b'\r' || *byte == b'\n') {
+            buffer.extend_from_slice(&available[..idx]);
+
+            let delimiter = available[idx];
+            let mut consume_len = idx + 1;
+            if delimiter == b'\r' && available.get(idx + 1) == Some(&b'\n') {
+                consume_len += 1;
+            }
+            reader.consume(consume_len);
+
+            return Ok(Some(String::from_utf8_lossy(&buffer).into_owned()));
+        }
+
+        let len = available.len();
+        buffer.extend_from_slice(available);
+        reader.consume(len);
     }
 }
 
@@ -560,6 +587,26 @@ mod tests {
     #[test]
     fn ignores_non_progress_output() {
         assert!(super::parse_progress_line("dd: failed to open '/dev/sdb'").is_none());
+    }
+
+    #[test]
+    fn reads_carriage_return_delimited_progress_records() {
+        let mut reader = Cursor::new(
+            b"1048576 bytes (1.0 MB, 1.0 MiB) copied, 1.0 s, 1.0 MB/s\r2097152 bytes (2.1 MB, 2.0 MiB) copied, 2.0 s, 1.0 MB/s\n"
+                .to_vec(),
+        );
+
+        let first = super::read_progress_record(&mut reader)
+            .unwrap()
+            .expect("expected first record");
+        let second = super::read_progress_record(&mut reader)
+            .unwrap()
+            .expect("expected second record");
+        let end = super::read_progress_record(&mut reader).unwrap();
+
+        assert!(first.starts_with("1048576 bytes"));
+        assert!(second.starts_with("2097152 bytes"));
+        assert!(end.is_none());
     }
 
     #[test]

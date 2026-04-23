@@ -4,7 +4,7 @@ Minimal Linux Disk Cloner is a Linux-only desktop app for direct disk-to-disk cl
 
 ![Minimal Linux Disk Cloner main view](screenshots/main_view_screenshot.png)
 
-Current version: `0.1.0`
+Current version: `0.1.2`
 
 It is intentionally narrow in scope: choose a source drive, choose a target drive, review warnings, clone, optionally verify, and get a readable final result. It is not a backup suite, image manager, or partition editor.
 
@@ -63,7 +63,7 @@ It does not currently support:
 - `dd` available in `PATH`
 - root privileges for real cloning and verification
 
-You can still run the app without root for device discovery and UI checks, but starting a real clone will fail.
+The packaged `mldc` launcher now tries to request elevated privileges through `pkexec` on startup. If the desktop auth prompt is cancelled or `pkexec` is unavailable, the app still opens in normal user mode for device discovery and UI checks, but starting a real clone will fail.
 
 ## Running the app
 
@@ -79,11 +79,17 @@ Run the desktop app in normal development mode:
 npm run tauri:dev
 ```
 
-For actual real-device testing, build the debug app and run the binary with `sudo`:
+For actual real-device testing from the repo, build the debug app and run the binary with a desktop auth helper such as `pkexec`:
 
 ```bash
 npm run tauri:build -- --debug
-sudo ./src-tauri/target/debug/mldc-tauri
+pkexec env \
+  DISPLAY="$DISPLAY" \
+  WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
+  XAUTHORITY="$XAUTHORITY" \
+  XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+  DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+  ./src-tauri/target/debug/mldc-tauri
 ```
 
 ## Fake development mode
@@ -138,17 +144,20 @@ Native CachyOS / Arch package from the current working tree:
 ```
 
 This writes a real pacman package to `packaging/cachyos/` as
-`mldc-0.1.0-1-x86_64.pkg.tar.zst`.
+`mldc-0.1.2-1-x86_64.pkg.tar.zst`.
 
 Install it with:
 
 ```bash
-sudo pacman -U packaging/cachyos/mldc-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U packaging/cachyos/mldc-0.1.2-1-x86_64.pkg.tar.zst
 ```
 
 On KDE Plasma Wayland, the packaged launcher automatically sets
 `WEBKIT_DISABLE_DMABUF_RENDERER=1` to avoid the common WebKitGTK/Tauri
 `Error 71 (Protocol error) dispatching to Wayland display` crash on startup.
+It also attempts a `pkexec` relaunch while preserving the active desktop
+session variables so the packaged app can open with a Polkit password prompt
+instead of requiring `sudo mldc`.
 
 ## Project structure
 

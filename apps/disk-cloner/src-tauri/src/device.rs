@@ -119,14 +119,17 @@ fn collect_partitions(device: &LsblkDevice) -> Vec<PartitionInfo> {
 fn collect_partitions_recursive(children: &[LsblkDevice], out: &mut Vec<PartitionInfo>) {
     for child in children {
         if child.device_type == "part" {
-            out.push(PartitionInfo {
-                path: child
-                    .path
-                    .clone()
-                    .unwrap_or_else(|| format!("/dev/{}", child.name)),
-                mountpoint: trim_optional(child.mountpoint.clone()),
-                fstype: trim_optional(child.fstype.clone()),
-            });
+            let mountpoint = trim_optional(child.mountpoint.clone());
+            if mountpoint.is_some() {
+                out.push(PartitionInfo {
+                    path: child
+                        .path
+                        .clone()
+                        .unwrap_or_else(|| format!("/dev/{}", child.name)),
+                    mountpoint,
+                    fstype: trim_optional(child.fstype.clone()),
+                });
+            }
         }
 
         if !child.children.is_empty() {
@@ -200,6 +203,33 @@ mod tests {
                   "children": []
                 }
               ]
+            },
+            {
+              "name": "sdb",
+              "path": "/dev/sdb",
+              "size": 62008590336,
+              "model": "USB Stick",
+              "serial": null,
+              "type": "disk",
+              "rm": true,
+              "tran": "usb",
+              "mountpoint": null,
+              "fstype": null,
+              "children": [
+                {
+                  "name": "sdb1",
+                  "path": "/dev/sdb1",
+                  "size": 62007541760,
+                  "model": null,
+                  "serial": null,
+                  "type": "part",
+                  "rm": true,
+                  "tran": null,
+                  "mountpoint": null,
+                  "fstype": "vfat",
+                  "children": []
+                }
+              ]
             }
           ]
         }
@@ -223,12 +253,14 @@ mod tests {
         let parsed: LsblkOutput = serde_json::from_str(sample()).unwrap();
         let devices = discover_disks_from_output(parsed);
 
-        assert_eq!(devices.len(), 1);
+        assert_eq!(devices.len(), 2);
         assert_eq!(devices[0].path, "/dev/nvme0n1");
         assert_eq!(devices[0].mounted_partitions.len(), 1);
         assert_eq!(
             devices[0].mounted_partitions[0].mountpoint.as_deref(),
             Some("/boot")
         );
+        assert_eq!(devices[1].path, "/dev/sdb");
+        assert!(devices[1].mounted_partitions.is_empty());
     }
 }

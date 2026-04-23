@@ -36,33 +36,31 @@ body {
 }
 
 .app-background-orb {
-  filter: blur(90px);
-  opacity: 0.55;
-  will-change: transform, opacity;
+  filter: blur(64px);
+  opacity: 0.42;
 }
 
 .app-background-orb--warm {
-  background: radial-gradient(circle, rgba(245, 158, 11, 0.2) 0%, rgba(245, 158, 11, 0.08) 34%, transparent 72%);
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.06) 34%, transparent 72%);
   transform: translate3d(0, 0, 0);
-  animation: warm-orb-drift 26s ease-in-out infinite alternate;
+  animation: warm-orb-drift 34s ease-in-out infinite alternate;
 }
 
 .app-background-orb--cool {
-  background: radial-gradient(circle, rgba(59, 130, 246, 0.14) 0%, rgba(59, 130, 246, 0.06) 36%, transparent 74%);
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.1) 0%, rgba(59, 130, 246, 0.04) 36%, transparent 74%);
   transform: translate3d(0, 0, 0);
-  animation: cool-orb-drift 34s ease-in-out infinite alternate;
+  animation: cool-orb-drift 42s ease-in-out infinite alternate;
 }
 
 .app-background-glow {
   background:
     radial-gradient(circle at 50% 24%, rgba(255, 255, 255, 0.035), transparent 0%, transparent 54%),
     linear-gradient(180deg, rgba(255, 255, 255, 0.018), rgba(255, 255, 255, 0) 28%, rgba(0, 0, 0, 0.14) 100%);
-  opacity: 0.9;
-  animation: background-sheen 20s ease-in-out infinite alternate;
+  opacity: 0.72;
 }
 
 .app-background-grid {
-  opacity: 0.08;
+  opacity: 0.05;
   background-image:
     linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
@@ -74,6 +72,35 @@ body {
   background:
     radial-gradient(circle at 50% 12%, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.22) 100%),
     linear-gradient(180deg, rgba(0, 0, 0, 0.02), rgba(0, 0, 0, 0.28));
+}
+
+.titlebar-shell {
+  user-select: none;
+}
+
+.titlebar-drag-strip {
+  cursor: grab;
+  user-select: none;
+}
+
+.titlebar-drag-strip:active {
+  cursor: grabbing;
+}
+
+.progress-bar-fill {
+  overflow: hidden;
+}
+
+.progress-bar-sheen {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 244, 214, 0.16) 30%,
+    rgba(255, 255, 255, 0.38) 50%,
+    rgba(255, 244, 214, 0.16) 70%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: progress-bar-sheen 1.8s linear infinite;
 }
 
 @keyframes warm-orb-drift {
@@ -110,28 +137,34 @@ body {
   }
 }
 
-@keyframes background-sheen {
+@keyframes progress-bar-sheen {
   0% {
-    opacity: 0.78;
-    transform: translate3d(0, 0, 0);
+    transform: translateX(-120%);
+    opacity: 0.1;
+  }
+
+  35% {
+    opacity: 0.55;
   }
 
   100% {
-    opacity: 0.92;
-    transform: translate3d(0, -0.8%, 0);
+    transform: translateX(280%);
+    opacity: 0.12;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .app-background-glow,
-  .app-background-orb {
+  .app-background-orb,
+  .progress-bar-sheen {
     animation: none;
     transform: none;
   }
 }
 
 .app-motion-disabled .app-background-glow,
-.app-motion-disabled .app-background-orb {
+.app-motion-disabled .app-background-orb,
+.app-motion-disabled .progress-bar-sheen {
   animation: none;
   transform: none;
 }

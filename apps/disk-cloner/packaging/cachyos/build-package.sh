@@ -15,6 +15,13 @@ rm -rf "$script_dir/pkg" "$script_dir/src"
 
 git ls-files --cached --others --exclude-standard -z | \
   tar \
+    --exclude='packaging/cachyos/src' \
+    --exclude='packaging/cachyos/src/**' \
+    --exclude='packaging/cachyos/pkg' \
+    --exclude='packaging/cachyos/pkg/**' \
+    --exclude='packaging/cachyos/*.pkg.tar.zst' \
+    --exclude='packaging/cachyos/*.pkg.tar.zst.sig' \
+    --exclude='packaging/cachyos/*.tar.gz' \
     --null \
     -T - \
     -czf "$tarball" \

@@ -57,6 +57,22 @@ Use this file as the working checklist for the repository.
 - [x] Add a native CachyOS/Arch pacman packaging recipe
 - [x] Add a local helper to build a `.pkg.tar.zst` package from the current working tree
 - [x] Harden the packaged launcher for KDE Plasma Wayland startup
+- [x] Add a Linux launcher elevation prompt so packaged app startup can request root through Polkit instead of requiring `sudo mldc`
+- [x] Fix the CachyOS package helper so it excludes generated `packaging/cachyos/src` and `pkg` trees when creating the source tarball
+- [x] Fix mount detection so unmounted USB partitions do not display or warn as mounted
+- [x] Make the smaller-target warning show precise sizes when rounded GiB labels look identical
+- [x] Fix clone progress streaming so `dd status=progress` updates render live instead of only after stop or completion
+- [x] Bump the project version from `0.1.0` to `0.1.1` across app, package, and docs metadata
+- [x] Redesign the settings modal into a tabbed preferences surface for general, safety, and advanced options
+- [x] Add a persisted safety toggle that blocks clone start when `Danger` warnings are present
+- [x] Add a persisted power-user mode with advanced detail toggles for logs, byte precision, and warning diagnostics
+- [x] Pin the Tauri dev server and dev URL to IPv4 loopback so dev mode does not white-screen on systems where `localhost` resolves to IPv6 only
+- [x] Add active animation to the progress bar so clone and verify progress feels alive between streamed updates
+- [x] Apply the KDE Plasma WebKit DMABUF workaround to `tauri dev` scripts so development windows do not white-screen even outside the packaged launcher
+- [x] Reduce packaged UI sluggishness by isolating the hot progress/result render paths and trimming the most expensive always-on visual effects
+- [x] Replace the native Linux titlebar with a custom MLDC titlebar that keeps drag, double-click maximize/restore, minimize, maximize/restore, and close behavior
+- [x] Make the custom titlebar span the full window width and reorder it into left-side app actions, centered branding, and right-side window controls
+- [x] Bump the project version from `0.1.1` to `0.1.2` across app, package, and docs metadata
 - [x] Keep this list updated while work is in progress
 
 ## Notes
