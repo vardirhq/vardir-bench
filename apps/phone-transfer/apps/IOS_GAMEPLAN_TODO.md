@@ -35,7 +35,7 @@ Source: [IOS_GAMEPLAN.md](./IOS_GAMEPLAN.md)
   - [ ] `extract_categories(...)` placeholder
   - [ ] `install_bundle_to_device(...)` placeholder
 - [ ] Add backend capability flags (supported/unsupported by platform/tooling)
-- [ ] Add typed error model for iOS operations
+- [x] Add typed error model for iOS operations
 - [ ] Add operation-stage progress model (pairing/preparing/running/verifying/finalizing)
 
 ### 1.2 Tool wrapper layer (subprocess-first)
@@ -144,7 +144,7 @@ Source: [IOS_GAMEPLAN.md](./IOS_GAMEPLAN.md)
 
 ### 4.2 IPSW and progress
 - [ ] Decide initial IPSW strategy:
-  - [ ] delegated download via tool
+  - [x] delegated download via tool
   - [ ] explicit IPSW management backlog item
 - [x] Parse and map firmware progress stages
 - [x] Handle pairing/trust reset after update/restore
@@ -248,6 +248,7 @@ Source: [IOS_GAMEPLAN.md](./IOS_GAMEPLAN.md)
 - [ ] locked device scenario
 - [ ] not-trusted scenario
 - [ ] recovery mode scenario
+- [ ] DFU mode scenario
 
 ### 11.2 Test cases
 - [ ] backup encrypted
@@ -277,7 +278,7 @@ Source: [IOS_GAMEPLAN.md](./IOS_GAMEPLAN.md)
 ## 13) Documentation and Stakeholder Messaging
 - [ ] Draft technician-facing iOS limitations doc
 - [ ] Draft customer-facing expectations script
-- [ ] Draft internal support runbook for common iOS failures
+- [x] Draft internal support runbook for common iOS failures
 - [ ] Add explicit statement:
   - [ ] Linux iOS path is not Apple-supported
   - [ ] category limits for cross-platform transfer

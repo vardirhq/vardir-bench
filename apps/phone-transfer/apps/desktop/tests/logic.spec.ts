@@ -7,6 +7,7 @@ import { buildDiagnosticsExport } from "../src/diagnostics/export";
 import { decodeHelperCounts, decodeHelperHealth } from "../src/helper/contracts";
 import { getHelperCompatibilityError } from "../src/helper/health";
 import { formatHelperSetupError } from "../src/helper/compat";
+import { buildIosWipeConfirmationToken, validateIosWipeConfirmation } from "../src/ios/restoreSafety";
 import { APP_PREFERENCE_DEFAULTS, readAppPreferences, writeAppPreference, type StorageLike } from "../src/settings/preferences";
 import { canContinueFrom, createInitialWizardState, wizardReducer } from "../src/wizard/state";
 
@@ -261,6 +262,16 @@ function testWriteAppPreferenceSerializesBooleans() {
   assert(written.get("phone_transfer_ios_scan_interval_sec") === "15", "numeric preference should be written as text");
 }
 
+function testIosWipeConfirmationTokenUsesUdidSuffix() {
+  const token = buildIosWipeConfirmationToken("00008020-001C195E3C88002E");
+  assert(token === "ERASE-88002E", "wipe token should use sanitized uppercase UDID suffix");
+}
+
+function testIosWipeConfirmationValidationIsCaseInsensitive() {
+  assert(validateIosWipeConfirmation("00008020-001C195E3C88002E", "erase-88002e"), "wipe confirmation should be case-insensitive");
+  assert(!validateIosWipeConfirmation("00008020-001C195E3C88002E", "ERASE-123456"), "wrong wipe confirmation token should be rejected");
+}
+
 function testDecodeHelperHealthCarriesSchemaVersion() {
   const decoded = decodeHelperHealth({
     ok: true,
@@ -324,6 +335,8 @@ function run() {
     testDiagnosticsExportCarriesBatteryAndHealthData,
     testReadAppPreferencesAppliesDefaultsAndOverrides,
     testWriteAppPreferenceSerializesBooleans,
+    testIosWipeConfirmationTokenUsesUdidSuffix,
+    testIosWipeConfirmationValidationIsCaseInsensitive,
     testDecodeHelperHealthCarriesSchemaVersion,
     testDecodeHelperCountsPreservesTransportErrorText,
     testHelperCompatibilityRejectsSchemaMismatch,

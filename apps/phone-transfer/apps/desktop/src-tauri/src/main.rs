@@ -9,10 +9,9 @@ use crate::adb::{
   adb_scan, adb_shell, adb_start_activity, adb_start_foreground_service,
 };
 use crate::ios::{
-  classify_ios_readiness, detect_ios_mode_from_detail, ios_backend_status, ios_backup_to_disk, ios_firmware_restore, ios_firmware_update, ios_pair,
-  ios_product_family, ios_restore_from_backup, ios_scan, ios_version_is_newer, parse_idevicebackup2_stage, parse_idevicerestore_stage,
+  ios_backend_status, ios_backup_to_disk, ios_firmware_prepare_artifact, ios_firmware_restore, ios_firmware_restore_preflight, ios_firmware_update, ios_pair,
+  ios_restore_from_backup, ios_scan,
 };
-use crate::process_utils::redact_secret;
 use base64::Engine as _;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -386,10 +385,12 @@ async fn fs_sha256(path: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-  use super::{
-    classify_ios_readiness, collect_files_recursive, detect_ios_mode_from_detail, ios_product_family, ios_version_is_newer, parse_idevicebackup2_stage,
-    parse_idevicerestore_stage, redact_secret, sha256_hex
+  use super::{collect_files_recursive, sha256_hex};
+  use crate::ios::{
+    classify_ios_readiness, detect_ios_mode_from_detail, ios_product_family, ios_version_is_newer, normalize_ecid, parse_idevicebackup2_stage,
+    parse_idevicerestore_stage, parse_irecovery_query, parse_ios_restore_selector,
   };
+  use crate::process_utils::redact_secret;
   use std::fs;
   use std::path::PathBuf;
 
@@ -453,6 +454,33 @@ mod tests {
   }
 
   #[test]
+  fn normalize_ecid_strips_prefix_and_lowercases() {
+    assert_eq!(normalize_ecid("0x0012ABcd"), "0012abcd");
+    assert_eq!(normalize_ecid("0012ABCD"), "0012abcd");
+  }
+
+  #[test]
+  fn parse_ios_restore_selector_supports_ecid_prefix() {
+    let ecid_selector = parse_ios_restore_selector("ecid:0x0012ABcd");
+    assert_eq!(ecid_selector.ecid.as_deref(), Some("0012abcd"));
+    assert!(ecid_selector.udid.is_none());
+
+    let udid_selector = parse_ios_restore_selector("00008020-REALUDID");
+    assert_eq!(udid_selector.udid.as_deref(), Some("00008020-REALUDID"));
+    assert!(udid_selector.ecid.is_none());
+  }
+
+  #[test]
+  fn parse_irecovery_query_extracts_mode_and_identifiers() {
+    let raw = "ECID: 0x00000123456789ab\nMODE: DFU\nPRODUCT: iPhone15,4\nMODEL: d37ap\n";
+    let probe = parse_irecovery_query(raw).expect("probe");
+    assert_eq!(probe.ecid.as_deref(), Some("00000123456789ab"));
+    assert_eq!(probe.mode.as_deref(), Some("dfu"));
+    assert_eq!(probe.product_type.as_deref(), Some("iPhone15,4"));
+    assert_eq!(probe.model_identifier.as_deref(), Some("d37ap"));
+  }
+
+  #[test]
   fn parse_idevicerestore_stage_maps_known_lines() {
     let s1 = parse_idevicerestore_stage("waiting for device...");
     assert!(s1.is_some());
@@ -511,6 +539,8 @@ fn main() {
       ios_backup_to_disk,
       ios_restore_from_backup,
       ios_firmware_update,
+      ios_firmware_restore_preflight,
+      ios_firmware_prepare_artifact,
       ios_firmware_restore,
       adb_install_apk,
       adb_start_activity,

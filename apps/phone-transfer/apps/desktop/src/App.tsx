@@ -345,8 +345,8 @@ export default function App() {
     iosPageOpen,
     setIosPageOpen,
     iosStartFlow,
-    iosRestoreConfirmUdid,
-    setIosRestoreConfirmUdid,
+    iosRestoreConfirmState,
+    setIosRestoreConfirmState,
     iosBackend,
     iosScanData,
     iosLastScanAt,
@@ -368,7 +368,6 @@ export default function App() {
     iosScanIntervalSec,
     iosAutoRefreshOnOpen
   });
-
   const {
     runDeviceHealthSuite,
     downloadDeviceHealthSuite,
@@ -669,6 +668,9 @@ export default function App() {
             iosMockEnabled={isTauri ? iosMockEnabled : false}
             iosActionMsg={isTauri ? iosActionMsg : null}
             iosOperationProgress={isTauri ? iosOperationProgress : null}
+            iosRestoreConfirmState={isTauri ? iosRestoreConfirmState : null}
+            onCancelRestoreConfirm={() => setIosRestoreConfirmState(null)}
+            onConfirmRestoreIosDevice={() => void confirmRestoreIosDevice()}
             onPairIosDevice={(udid) => void pairIosDevice(udid)}
             onBackupIosDevice={(udid) => void backupIosDeviceToDisk(udid)}
             onRestoreFromBackupIosDevice={(udid) => void restoreIosDeviceFromBackup(udid)}
@@ -1164,23 +1166,6 @@ export default function App() {
         </div>
       </Drawer>
 
-      <Dialog open={!!iosRestoreConfirmUdid} title="Confirm iOS Restore (Wipe)" onClose={() => setIosRestoreConfirmUdid(null)}>
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-rose-200/70 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-            This operation erases user data on the selected iOS device.
-          </div>
-          <div className="text-sm text-slate-700">UDID: <span className="font-mono text-xs">{iosRestoreConfirmUdid ?? "—"}</span></div>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setIosRestoreConfirmUdid(null)}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={() => void confirmRestoreIosDevice()}>
-              Restore (Wipe)
-            </Button>
-          </div>
-        </div>
-      </Dialog>
-
       <Dialog open={resetConfirmOpen} title="Confirm Session Reset" onClose={() => setResetConfirmOpen(false)}>
         <div className="space-y-4">
           <div className="rounded-2xl border border-amber-200/70 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -1287,8 +1272,8 @@ export default function App() {
               <ToggleRow
                 checked={iosAllowWipeRestore}
                 onChange={() => setIosAllowWipeRestore((v) => !v)}
-                label="Allow iOS Wipe Restore"
-                description="Enables the destructive 'Restore (wipe)' action on iOS tools page."
+                label="Enable iOS Wipe Restore (Technician Beta)"
+                description="Enables the destructive technician-beta restore flow with strict preflight and multi-step confirmation."
               />
               <ToggleRow
                 checked={iosBackupEncryptedDefault}

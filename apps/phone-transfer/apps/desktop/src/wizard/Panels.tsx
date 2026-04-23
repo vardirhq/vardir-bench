@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CloneSetupProbeResult, CloneTaskKey, DeviceInfo, DeviceSlot, PermissionKey, TransferLog, TransferReport } from "../model/types";
-import type { IosBackendStatus, IosFirmwareStage, IosScanResult } from "../native/ios";
+import type { IosBackendStatus, IosFirmwareArtifact, IosFirmwarePreflight, IosFirmwareStage, IosScanResult } from "../native/ios";
 import { PiHeartbeatBold, PiPhoneCallBold } from "react-icons/pi";
 import { PiBatteryChargingVerticalFill, PiGaugeBold } from "react-icons/pi";
 import { AnimatePresence, motion } from "framer-motion";
 import { PhoneIcon, SmartphoneIllustration } from "../ui/icons";
 import { Badge, Button, Dot, InlineStat, Progress } from "../ui/primitives";
+import { buildIosWipeConfirmationToken, validateIosWipeConfirmation } from "../ios/restoreSafety";
 import type { Action, WizardState } from "./state";
 
 export function StepList({
@@ -232,6 +233,9 @@ export function IosToolsPage({
   iosMockEnabled,
   iosActionMsg,
   iosOperationProgress,
+  iosRestoreConfirmState,
+  onCancelRestoreConfirm,
+  onConfirmRestoreIosDevice,
   onPairIosDevice,
   onBackupIosDevice,
   onRestoreFromBackupIosDevice,
@@ -253,6 +257,14 @@ export function IosToolsPage({
     currentStage: string | null;
     updatedAt: number;
   } | null;
+  iosRestoreConfirmState: {
+    udid: string;
+    deviceLabel: string;
+    preflight: IosFirmwarePreflight;
+    artifact: IosFirmwareArtifact | null;
+  } | null;
+  onCancelRestoreConfirm: () => void;
+  onConfirmRestoreIosDevice: () => void;
   onPairIosDevice: (udid: string) => void;
   onBackupIosDevice: (udid: string) => void;
   onRestoreFromBackupIosDevice: (udid: string) => void;
@@ -260,103 +272,78 @@ export function IosToolsPage({
   onRestoreIosDevice: (udid: string) => void;
   onBack: () => void;
 }) {
-  type IosFlow = "pick" | "clone" | "backup_restore" | "firmware" | "readiness";
-  const [flow, setFlow] = useState<IosFlow>(initialFlow ?? "pick");
-  const [step, setStep] = useState(0);
-  const [cloneSourceUdid, setCloneSourceUdid] = useState<string>("");
-  const [cloneTargetUdid, setCloneTargetUdid] = useState<string>("");
-  const [cloneAction, setCloneAction] = useState<"backup_source" | "update_target" | "restore_target" | null>(null);
-  const [backupDeviceUdid, setBackupDeviceUdid] = useState<string>("");
-  const [backupRestoreAction, setBackupRestoreAction] = useState<"backup" | "restore" | null>(null);
-  const [firmwareDeviceUdid, setFirmwareDeviceUdid] = useState<string>("");
-  const [firmwareAction, setFirmwareAction] = useState<"update" | "wipe_restore" | null>(null);
+  type IosTask = "overview" | "wipe_restore" | "update" | "backup" | "restore_backup" | "readiness";
   const iosDevices = iosScanData?.devices ?? [];
   const iosReadyCount = iosDevices.filter((d) => d.state === "ready").length;
   const readyDevices = iosDevices.filter((d) => d.state === "ready");
-  const cloneSource = readyDevices.find((d) => d.udid === cloneSourceUdid) ?? null;
-  const cloneTargets = readyDevices.filter((d) => d.udid !== cloneSourceUdid);
-  const cloneTarget = cloneTargets.find((d) => d.udid === cloneTargetUdid) ?? null;
-  const backupDevice = readyDevices.find((d) => d.udid === backupDeviceUdid) ?? null;
-  const firmwareDevice = iosDevices.find((d) => d.udid === firmwareDeviceUdid) ?? null;
-  const startFlow = (nextFlow: Exclude<IosFlow, "pick">) => {
-    setFlow(nextFlow);
-    setStep(0);
-    if (nextFlow !== "clone") setCloneAction(null);
-    if (nextFlow !== "backup_restore") setBackupRestoreAction(null);
-    if (nextFlow !== "firmware") setFirmwareAction(null);
+  const normalReadyDevices = readyDevices.filter((d) => d.mode === "normal");
+  const updateEligibleDevices = iosDevices.filter((d) => d.mode === "normal" || d.mode === "recovery");
+  const wipeEligibleDevices = iosDevices.filter((d) => d.mode === "normal" || d.mode === "recovery" || d.mode === "dfu");
+  const mapInitialFlowToTask = (flow?: "pick" | "clone" | "backup_restore" | "firmware" | "readiness"): IosTask => {
+    switch (flow) {
+      case "firmware":
+        return "wipe_restore";
+      case "backup_restore":
+        return "backup";
+      case "readiness":
+        return "readiness";
+      case "clone":
+      case "pick":
+      default:
+        return "overview";
+    }
   };
-  const backToFlowPicker = () => {
-    setFlow("pick");
-    setStep(0);
-  };
+  const [activeTask, setActiveTask] = useState<IosTask>(() => mapInitialFlowToTask(initialFlow));
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
   useEffect(() => {
-    setFlow(initialFlow ?? "pick");
-    setStep(0);
+    setActiveTask(mapInitialFlowToTask(initialFlow));
   }, [initialFlow]);
-  const flowSteps: Record<Exclude<IosFlow, "pick">, string[]> = {
-    clone: ["Devices", "Action", "Progress", "Result"],
-    backup_restore: ["Device", "Action", "Progress", "Result"],
-    firmware: ["Device", "Action", "Progress", "Result"],
-    readiness: ["Checklist"]
-  };
-  const totalSteps = flow === "pick" ? 0 : flowSteps[flow].length;
-  const currentStepLabel = flow === "pick" ? null : flowSteps[flow][step] ?? null;
-  const canNext =
-    flow === "pick"
-      ? false
-      : flow === "clone"
-        ? step === 0
-          ? !!cloneSource && !!cloneTarget
-          : step === 1
-            ? !!cloneAction
-            : step < totalSteps - 1
-        : flow === "backup_restore"
-          ? step === 0
-            ? !!backupDevice
-            : step === 1
-              ? !!backupRestoreAction
-              : step < totalSteps - 1
-          : flow === "firmware"
-            ? step === 0
-              ? !!firmwareDevice
-              : step === 1
-                ? !!firmwareAction
-              : step < totalSteps - 1
-            : step < totalSteps - 1;
+  useEffect(() => {
+    const visibleIds = new Set(iosDevices.map((device) => device.udid));
+    if (selectedDeviceId && visibleIds.has(selectedDeviceId)) {
+      return;
+    }
+    const firstChoice =
+      wipeEligibleDevices[0]?.udid ??
+      updateEligibleDevices[0]?.udid ??
+      normalReadyDevices[0]?.udid ??
+      iosDevices[0]?.udid ??
+      "";
+    setSelectedDeviceId(firstChoice);
+  }, [iosDevices, normalReadyDevices, selectedDeviceId, updateEligibleDevices, wipeEligibleDevices]);
 
   useEffect(() => {
-    if (!iosOperationProgress || iosOperationProgress.status !== "completed") return;
-    const op = iosOperationProgress.operation;
-    if (
-      flow === "clone" &&
-      step === 2 &&
-      ((cloneAction === "backup_source" && op === "Backup to Disk") ||
-        (cloneAction === "update_target" && op === "Update iOS") ||
-        (cloneAction === "restore_target" && op === "Restore from Backup"))
-    ) {
-      setStep(3);
+    if (!iosOperationProgress) return;
+    if (iosOperationProgress.status === "running") {
+      if (
+        iosOperationProgress.operation === "Restore (Wipe)" ||
+        iosOperationProgress.operation === "Quick Preflight" ||
+        iosOperationProgress.operation === "Firmware Preparation"
+      ) {
+        setActiveTask("wipe_restore");
+      } else if (iosOperationProgress.operation === "Update iOS") {
+        setActiveTask("update");
+      } else if (iosOperationProgress.operation === "Backup to Disk") {
+        setActiveTask("backup");
+      } else if (iosOperationProgress.operation === "Restore from Backup") {
+        setActiveTask("restore_backup");
+      }
       return;
     }
-    if (flow === "backup_restore" && step === 2 && (op === "Backup to Disk" || op === "Restore from Backup")) {
-      setStep(3);
-      return;
-    }
     if (
-      flow === "firmware" &&
-      step === 2 &&
-      ((firmwareAction === "update" && op === "Update iOS") || (firmwareAction === "wipe_restore" && op === "Restore (Wipe)"))
+      iosOperationProgress.operation === "Restore (Wipe)" ||
+      iosOperationProgress.operation === "Quick Preflight" ||
+      iosOperationProgress.operation === "Firmware Preparation"
     ) {
-      setStep(3);
+      setActiveTask("wipe_restore");
+    } else if (iosOperationProgress.operation === "Update iOS") {
+      setActiveTask("update");
+    } else if (iosOperationProgress.operation === "Backup to Disk") {
+      setActiveTask("backup");
+    } else if (iosOperationProgress.operation === "Restore from Backup") {
+      setActiveTask("restore_backup");
     }
-  }, [
-    iosOperationProgress?.updatedAt,
-    iosOperationProgress?.status,
-    iosOperationProgress?.operation,
-    flow,
-    step,
-    cloneAction,
-    firmwareAction
-  ]);
+  }, [iosOperationProgress]);
 
   const opStages = iosOperationProgress?.stages ?? [];
   const currentIdx = iosOperationProgress?.currentStage ? opStages.findIndex((s) => s.stage === iosOperationProgress.currentStage) : -1;
@@ -368,493 +355,502 @@ export function IosToolsPage({
         : Math.min(0.92, currentIdx >= 0 && opStages.length > 0 ? (currentIdx + 1) / opStages.length : 0.12)
     : 0;
   const stageLabel = (stage: string) => stage.replaceAll("_", " ");
-  const showOperationCard =
-    !!iosOperationProgress && (iosOperationProgress.status === "running" || currentStepLabel === "Progress");
-  const iosControl =
-    "inline-flex h-10 items-center justify-center rounded-full px-4 text-[13px] font-semibold tracking-tight transition focus:outline-none focus:ring-2 focus:ring-cyan-300/45 disabled:opacity-45 disabled:pointer-events-none";
-  const iosControlSoft = `${iosControl} bg-white/58 text-slate-700 ring-1 ring-white/75 backdrop-blur-md hover:bg-white/72`;
-  const iosControlPrimary = `${iosControl} bg-slate-900/86 text-white ring-1 ring-white/25 backdrop-blur-md hover:bg-slate-900`;
-  const iosControlDanger = `${iosControl} bg-rose-600/88 text-white ring-1 ring-rose-300/45 backdrop-blur-md hover:bg-rose-500`;
-  const iosGlassSection =
-    "rounded-[30px] bg-[linear-gradient(155deg,rgba(255,255,255,0.62),rgba(255,255,255,0.34))] p-6 ring-1 ring-white/70 shadow-[0_22px_56px_-42px_rgba(15,23,42,0.5)] backdrop-blur-xl";
-  const wizardViewKey = `${flow}:${step}`;
-  return (
-    <div
-      className="relative mx-auto w-full max-w-4xl space-y-4 overflow-hidden rounded-[34px] bg-[linear-gradient(180deg,rgba(241,245,249,0.95),rgba(248,250,252,0.94))] p-3"
-      style={{ fontFamily: "SF Pro Display, SF Pro Text, -apple-system, BlinkMacSystemFont, sans-serif" }}
-    >
-      <motion.div
-        className="pointer-events-none absolute -left-20 -top-16 h-56 w-56 rounded-full bg-cyan-200/28 blur-3xl"
-        animate={{ x: [0, 18, -10, 0], y: [0, 10, -8, 0], opacity: [0.55, 0.72, 0.5, 0.55] }}
-        transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }}
-      />
-      <motion.div
-        className="pointer-events-none absolute -right-20 top-8 h-52 w-52 rounded-full bg-sky-200/22 blur-3xl"
-        animate={{ x: [0, -14, 9, 0], y: [0, -12, 8, 0], opacity: [0.48, 0.64, 0.46, 0.48] }}
-        transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }}
-      />
-      <motion.div
-        className="pointer-events-none absolute bottom-0 left-1/3 h-44 w-44 rounded-full bg-teal-200/16 blur-3xl"
-        animate={{ x: [0, 12, -6, 0], y: [0, -8, 10, 0], opacity: [0.4, 0.56, 0.38, 0.4] }}
-        transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
-      />
-      <section className={iosGlassSection}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-500">iOS</div>
-            <h2 className="mt-1 text-[28px] font-semibold tracking-tight text-slate-900">iPhone</h2>
-            <p className="mt-1 text-sm text-slate-500">Guided flows</p>
-          </div>
-          <button type="button" className={iosControlSoft} onClick={onBack}>
-            Back
+  const iosBusy = iosOperationProgress?.status === "running";
+  const selectedDevice = iosDevices.find((device) => device.udid === selectedDeviceId) ?? null;
+  const activeTaskMeta: Record<IosTask, { label: string; eyebrow: string; description: string }> = {
+    overview: {
+      label: "Overview",
+      eyebrow: "iOS workspace",
+      description: "Run one focused technician task at a time. Device selection and action controls stay on the same screen."
+    },
+    wipe_restore: {
+      label: "Wipe Restore",
+      eyebrow: "Destructive recovery",
+      description: "Preflight, verify the exact device, then run a signed wipe restore for normal, recovery, or DFU mode."
+    },
+    update: {
+      label: "Update iOS",
+      eyebrow: "Non-destructive maintenance",
+      description: "Run an in-place firmware update on a normal or recovery-mode device."
+    },
+    backup: {
+      label: "Backup to Disk",
+      eyebrow: "Data safety",
+      description: "Create an encrypted or unencrypted local backup from a ready iPhone."
+    },
+    restore_backup: {
+      label: "Restore from Backup",
+      eyebrow: "Data recovery",
+      description: "Apply a chosen backup folder to a ready iPhone."
+    },
+    readiness: {
+      label: "Device Readiness",
+      eyebrow: "Readiness and trust",
+      description: "Inspect trust, pairing, lock, and mode state for every connected iPhone."
+    }
+  };
+  const visibleActionDevices =
+    activeTask === "wipe_restore"
+      ? wipeEligibleDevices
+      : activeTask === "update"
+        ? updateEligibleDevices
+        : activeTask === "backup" || activeTask === "restore_backup"
+          ? normalReadyDevices
+          : iosDevices;
+  const selectedActionDevice =
+    visibleActionDevices.find((device) => device.udid === selectedDeviceId) ??
+    selectedDevice ??
+    visibleActionDevices[0] ??
+    null;
+  const showProgressCard = !!iosOperationProgress;
+  const [restoreAcknowledged, setRestoreAcknowledged] = useState(false);
+  const [restoreConfirmationText, setRestoreConfirmationText] = useState("");
+  const confirmationToken = iosRestoreConfirmState ? buildIosWipeConfirmationToken(iosRestoreConfirmState.udid) : "ERASE";
+  const restoreConfirmReady =
+    !!iosRestoreConfirmState &&
+    restoreAcknowledged &&
+    validateIosWipeConfirmation(iosRestoreConfirmState.udid, restoreConfirmationText);
+  const workspaceCard = "rounded-[24px] border border-slate-200 bg-white shadow-sm";
+  const railButton = (task: IosTask, dangerous = false) =>
+    [
+      "w-full rounded-2xl border px-4 py-3 text-left transition",
+      activeTask === task
+        ? dangerous
+          ? "border-rose-300 bg-rose-50 text-rose-950"
+          : "border-slate-900 bg-slate-900 text-white"
+        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+    ].join(" ");
+  const summaryTone =
+    iosOperationProgress?.status === "completed" ? "good" : iosOperationProgress?.status === "failed" ? "bad" : "warn";
+  const renderDevicePicker = (devices: typeof iosDevices, emptyHint: string) => (
+    devices.length > 0 ? (
+      <div className="flex flex-wrap gap-2">
+        {devices.map((device) => (
+          <button
+            key={device.udid}
+            type="button"
+            onClick={() => setSelectedDeviceId(device.udid)}
+            className={[
+              "rounded-full border px-3 py-2 text-sm font-semibold transition",
+              selectedActionDevice?.udid === device.udid
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+            ].join(" ")}
+          >
+            {device.name ?? device.product_type ?? device.udid}
           </button>
+        ))}
+      </div>
+    ) : (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-sm text-slate-600">{emptyHint}</div>
+    )
+  );
+  const renderSelectedDeviceSummary = (device: (typeof iosDevices)[number] | null, detailFallback: string) => (
+    device ? (
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-2xl bg-slate-50 px-4 py-3">
+          <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Device</div>
+          <div className="mt-1 text-sm font-semibold text-slate-900">{device.name ?? "iPhone/iPad"}</div>
+          <div className="mt-1 text-xs text-slate-600">{device.product_type ?? device.model_identifier ?? device.udid}</div>
         </div>
-        {flow !== "pick" ? (
-          <div className="mt-3">
-            <div className="text-xs font-bold uppercase tracking-[0.09em] text-slate-500">
-              {flow === "clone" ? "Clone iOS to iOS" : flow === "backup_restore" ? "Backup & Restore" : flow === "firmware" ? "Update & Repair" : "Readiness"} - Step {step + 1} of {totalSteps}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {flowSteps[flow].map((s, idx) => (
-                <span
-                  key={s}
-                  className={[
-                    "rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] ring-1",
-                    idx === step ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md" : idx < step ? "bg-slate-100 text-slate-700 ring-slate-200" : "bg-white text-slate-400 ring-slate-200"
-                  ].join(" ")}
-                >
-                  {s}
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </section>
-      <section className={iosGlassSection}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-500">Status</div>
-            {iosMockEnabled ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-amber-800 ring-1 ring-amber-300/70">Mock mode</span> : null}
-          </div>
-          <div className="text-xs font-semibold text-slate-500">
-            {iosLastScanAt ? `Updated ${new Date(iosLastScanAt).toLocaleTimeString()}` : "Waiting for scan…"}
-          </div>
+        <div className="rounded-2xl bg-slate-50 px-4 py-3">
+          <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Mode</div>
+          <div className="mt-1 text-sm font-semibold text-slate-900">{device.mode ?? "unknown"}</div>
+          <div className="mt-1 text-xs text-slate-600">{device.ecid ? `ECID ${device.ecid}` : `Ref ${device.udid}`}</div>
         </div>
-        <div className="mt-2 flex items-center gap-2 text-xs">
-          <span className={["inline-block h-2 w-2 rounded-full", iosBackend?.ready ? "bg-emerald-500" : "bg-amber-500"].join(" ")} />
-          <span className="text-slate-600">{iosBackend?.ready ? "iOS tools ready" : "Setup required: install iOS tooling"}</span>
+        <div className="rounded-2xl bg-slate-50 px-4 py-3">
+          <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">State</div>
+          <div className="mt-1 text-sm font-semibold text-slate-900">{device.state.replaceAll("_", " ")}</div>
+          <div className="mt-1 text-xs text-slate-600">iOS {device.ios_version ?? "unknown"}</div>
         </div>
-        {showOperationCard ? (
-          <div className="mt-2 rounded-xl bg-white/42 px-3 py-3 ring-1 ring-white/70 backdrop-blur-lg">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-700">{iosOperationProgress.operation}</div>
-              <Badge
-                tone={iosOperationProgress.status === "completed" ? "good" : iosOperationProgress.status === "failed" ? "bad" : "warn"}
-                label={iosOperationProgress.status}
-              />
-            </div>
-            <div className="mt-2">
-              <Progress value={opProgress} />
-            </div>
-            {opStages.length > 0 ? <div className="mt-1 text-[11px] text-slate-500">{stageLabel(opStages[Math.max(currentIdx, 0)]?.stage ?? opStages[0]!.stage)}</div> : null}
-          </div>
-        ) : null}
-        {iosActionMsg ? <div className="mt-2 text-xs text-slate-500">{iosActionMsg}</div> : null}
-        {iosScanData?.error ? <div className="mt-2 text-xs text-rose-700">{iosScanData.error}</div> : null}
-        <div className="mt-4 max-h-[62vh] overflow-y-auto pr-1">
-        <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={wizardViewKey}
-          initial={{ opacity: 0, y: 10, scale: 0.995 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -8, scale: 0.995 }}
-          transition={{ type: "spring", stiffness: 260, damping: 28, mass: 0.9 }}
-        >
-        {flow === "pick" ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => startFlow("clone")}
-              className="rounded-2xl bg-white/48 p-4 text-left ring-1 ring-white/75 backdrop-blur-lg transition hover:bg-white/62"
-            >
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-slate-500">Guided</div>
-              <div className="mt-1 text-base font-bold text-slate-900">Clone iOS to iOS</div>
-              <div className="mt-1 text-xs text-slate-600">Step-by-step source backup, target prep, and restore flow.</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => startFlow("backup_restore")}
-              className="rounded-2xl bg-white/48 p-4 text-left ring-1 ring-white/75 backdrop-blur-lg transition hover:bg-white/62"
-            >
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-slate-500">Data safety</div>
-              <div className="mt-1 text-base font-bold text-slate-900">Backup & Restore</div>
-              <div className="mt-1 text-xs text-slate-600">Create backups or restore a chosen backup folder.</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => startFlow("firmware")}
-              className="rounded-2xl bg-white/48 p-4 text-left ring-1 ring-white/75 backdrop-blur-lg transition hover:bg-white/62"
-            >
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-slate-500">Maintenance</div>
-              <div className="mt-1 text-base font-bold text-slate-900">Update & Repair</div>
-              <div className="mt-1 text-xs text-slate-600">Update iOS or run a full wipe restore for recovery workflows.</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => startFlow("readiness")}
-              className="rounded-2xl bg-white/48 p-4 text-left ring-1 ring-white/75 backdrop-blur-lg transition hover:bg-white/62"
-            >
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-slate-600">Status</div>
-              <div className="mt-1 text-base font-bold text-slate-900">Readiness</div>
-              <div className="mt-1 text-xs text-slate-600">Inspect trust, lock state, and pair status for each connected iPhone.</div>
-            </button>
-          </div>
-        ) : null}
-        {flow === "clone" ? (
-          <div className="space-y-4">
-            {step === 0 ? (
-            <div className="">
-              <div className="mt-1 text-sm font-semibold text-slate-900">Select source iPhone</div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {readyDevices.map((d) => (
-                  <button
-                    key={d.udid}
-                    type="button"
-                    onClick={() => {
-                      setCloneSourceUdid(d.udid);
-                      if (cloneTargetUdid === d.udid) setCloneTargetUdid("");
-                    }}
-                    className={[
-                      "rounded-lg px-2.5 py-1.5 text-xs font-semibold ring-1 transition",
-                      cloneSourceUdid === d.udid ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md" : "bg-white/72 text-slate-700 ring-white/80 backdrop-blur-md hover:bg-white/86"
-                    ].join(" ")}
-                  >
-                    {d.name ?? d.udid}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-4 text-sm font-semibold text-slate-900">Select target iPhone</div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {cloneTargets.map((d) => (
-                  <button
-                    key={d.udid}
-                    type="button"
-                    onClick={() => setCloneTargetUdid(d.udid)}
-                    className={[
-                      "rounded-lg px-2.5 py-1.5 text-xs font-semibold ring-1 transition",
-                      cloneTargetUdid === d.udid ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md" : "bg-white/72 text-slate-700 ring-white/80 backdrop-blur-md hover:bg-white/86"
-                    ].join(" ")}
-                  >
-                    {d.name ?? d.udid}
-                    </button>
-                ))}
-              </div>
-            </div>
-            ) : null}
-            {step === 1 ? (
-            <div className="">
-              <div className="text-sm font-semibold text-slate-900">Choose action</div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={[iosControlSoft, cloneAction === "backup_source" ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md hover:bg-slate-900" : ""].join(" ")}
-                  onClick={() => setCloneAction("backup_source")}
-                >
-                  Backup Source
-                </button>
-                <button
-                  type="button"
-                  className={[iosControlSoft, cloneAction === "update_target" ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md hover:bg-slate-900" : ""].join(" ")}
-                  onClick={() => setCloneAction("update_target")}
-                >
-                  Update Target
-                </button>
-                <button
-                  type="button"
-                  className={[iosControlSoft, cloneAction === "restore_target" ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md hover:bg-slate-900" : ""].join(" ")}
-                  onClick={() => setCloneAction("restore_target")}
-                >
-                  Restore to Target
-                </button>
-              </div>
-            </div>
-            ) : null}
-            {step === 2 ? (
-            <div className="">
-              <div className="text-sm font-semibold text-slate-900">Progress</div>
-              <div className="mt-1 text-xs text-slate-500">
-                {cloneAction === "backup_source"
-                  ? "Run source backup."
-                  : cloneAction === "update_target"
-                    ? "Run target update."
-                    : cloneAction === "restore_target"
-                      ? "Run restore to target."
-                      : "Choose an action first."}
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={iosControlPrimary}
-                  disabled={!cloneAction || !cloneSource || !cloneTarget}
-                  onClick={() => {
-                    if (!cloneAction || !cloneSource || !cloneTarget) return;
-                    if (cloneAction === "backup_source") onBackupIosDevice(cloneSource.udid);
-                    else if (cloneAction === "update_target") onUpdateIosDevice(cloneTarget.udid);
-                    else onRestoreFromBackupIosDevice(cloneTarget.udid);
-                  }}
-                >
-                  {cloneAction === "backup_source" ? "Start Backup" : cloneAction === "update_target" ? "Start Update" : cloneAction === "restore_target" ? "Start Restore" : "Start"}
-                </button>
-              </div>
-            </div>
-            ) : null}
-            {step === 3 ? (
-            <div className="">
-              <div className="text-sm font-semibold text-slate-900">Result</div>
-              <div className="mt-1 text-xs text-slate-600">
-                {iosActionMsg ?? "No result yet. Run the selected action to see status here."}
-              </div>
-            </div>
-            ) : null}
-          </div>
-        ) : null}
-        {flow === "backup_restore" ? (
-          <div className="space-y-3">
-            {step === 0 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Select iPhone</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {readyDevices.map((d) => (
-                    <button
-                      key={d.udid}
-                      type="button"
-                      onClick={() => setBackupDeviceUdid(d.udid)}
-                      className={[
-                        "rounded-lg px-2.5 py-1.5 text-xs font-semibold ring-1 transition",
-                        backupDeviceUdid === d.udid ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md" : "bg-white/72 text-slate-700 ring-white/80 backdrop-blur-md hover:bg-white/86"
-                      ].join(" ")}
-                    >
-                      {d.name ?? d.udid}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            {step === 1 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Choose action</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={[
-                      iosControlSoft,
-                      backupRestoreAction === "backup" ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md hover:bg-slate-900" : ""
-                    ].join(" ")}
-                    onClick={() => setBackupRestoreAction("backup")}
-                  >
-                    Backup
-                  </button>
-                  <button
-                    type="button"
-                    className={[
-                      iosControlSoft,
-                      backupRestoreAction === "restore" ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md hover:bg-slate-900" : ""
-                    ].join(" ")}
-                    onClick={() => setBackupRestoreAction("restore")}
-                  >
-                    Restore
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {step === 2 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Progress</div>
+        <div className="rounded-2xl bg-slate-50 px-4 py-3">
+          <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Operator note</div>
+          <div className="mt-1 text-xs text-slate-700">{device.detail ?? detailFallback}</div>
+        </div>
+      </div>
+    ) : (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-sm text-slate-600">{detailFallback}</div>
+    )
+  );
+  const renderReadinessList = () => (
+    iosDevices.length === 0 ? (
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-sm text-slate-600">No iPhone/iPad detected.</div>
+    ) : (
+      <div className="space-y-3">
+        {iosDevices.map((device) => (
+          <div key={device.udid} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">{device.name ?? "iPhone/iPad"}</div>
                 <div className="mt-1 text-xs text-slate-500">
-                  {backupRestoreAction === "backup" ? "Run backup and monitor progress." : backupRestoreAction === "restore" ? "Run restore and monitor progress." : "Choose an action first."}
+                  {device.product_type ?? device.model_identifier ?? "Unknown model"} • iOS {device.ios_version ?? "?"}
                 </div>
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    className={iosControlPrimary}
-                    disabled={!backupDevice || !backupRestoreAction}
-                    onClick={() => {
-                      if (!backupDevice || !backupRestoreAction) return;
-                      if (backupRestoreAction === "backup") onBackupIosDevice(backupDevice.udid);
-                      else onRestoreFromBackupIosDevice(backupDevice.udid);
-                    }}
-                  >
-                    {backupRestoreAction === "backup" ? "Start Backup" : backupRestoreAction === "restore" ? "Start Restore" : "Start"}
-                  </button>
+                <div className="mt-1 text-[11px] text-slate-500">
+                  {device.ecid ? `ECID ${device.ecid}` : `Ref ${device.udid}`} • {device.mode ?? "unknown"} mode
                 </div>
               </div>
-            ) : null}
-            {step === 3 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Result</div>
-                <div className="mt-1 text-xs text-slate-600">
-                  {iosActionMsg ?? "No result yet. Run the selected action to see status here."}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {flow === "firmware" ? (
-          <div className="space-y-3">
-            {step === 0 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Select iPhone</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {iosDevices.map((d) => (
-                    <button
-                      key={d.udid}
-                      type="button"
-                      onClick={() => setFirmwareDeviceUdid(d.udid)}
-                      className={[
-                        "rounded-lg px-2.5 py-1.5 text-xs font-semibold ring-1 transition",
-                        firmwareDeviceUdid === d.udid ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md" : "bg-white/72 text-slate-700 ring-white/80 backdrop-blur-md hover:bg-white/86"
-                      ].join(" ")}
-                    >
-                      {d.name ?? d.udid}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            {step === 1 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Choose action</div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={[iosControlSoft, firmwareAction === "update" ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md hover:bg-slate-900" : ""].join(" ")}
-                    onClick={() => setFirmwareAction("update")}
-                  >
-                    Update
-                  </button>
-                  <button
-                    type="button"
-                    className={[iosControlSoft, firmwareAction === "wipe_restore" ? "bg-slate-900/85 text-white ring-white/25 backdrop-blur-md hover:bg-slate-900" : ""].join(" ")}
-                    onClick={() => setFirmwareAction("wipe_restore")}
-                  >
-                    Wipe Restore
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {step === 2 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Progress</div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {firmwareAction === "update" ? "Run update and monitor progress." : firmwareAction === "wipe_restore" ? "Run wipe restore and monitor progress." : "Choose an action first."}
-                </div>
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    className={firmwareAction === "wipe_restore" ? iosControlDanger : iosControlPrimary}
-                    disabled={!firmwareDevice || !firmwareAction}
-                    onClick={() => {
-                      if (!firmwareDevice || !firmwareAction) return;
-                      if (firmwareAction === "update") onUpdateIosDevice(firmwareDevice.udid);
-                      else onRestoreIosDevice(firmwareDevice.udid);
-                    }}
-                  >
-                    {firmwareAction === "update" ? "Start Update" : firmwareAction === "wipe_restore" ? "Start Wipe Restore" : "Start"}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {step === 3 ? (
-              <div className="">
-                <div className="text-sm font-semibold text-slate-900">Result</div>
-                <div className="mt-1 text-xs text-slate-600">
-                  {iosActionMsg ?? "No result yet. Run the selected action to see status here."}
-                </div>
+              <Badge tone={device.state === "ready" ? "good" : "warn"} label={device.state === "ready" ? "Ready" : device.state.replaceAll("_", " ")} />
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+              <span className={device.readiness.connected ? "text-emerald-700" : "text-rose-700"}>{device.readiness.connected ? "✓" : "•"} Connected</span>
+              <span className={device.readiness.unlocked ? "text-emerald-700" : "text-rose-700"}>{device.readiness.unlocked ? "✓" : "•"} Unlocked</span>
+              <span className={device.readiness.trusted ? "text-emerald-700" : "text-rose-700"}>{device.readiness.trusted ? "✓" : "•"} Trusted</span>
+              <span className={device.readiness.paired ? "text-emerald-700" : "text-rose-700"}>{device.readiness.paired ? "✓" : "•"} Paired</span>
+              {device.readiness.passcode_required ? <span className="text-amber-700">Passcode required</span> : null}
+              {device.readiness.trust_prompt_pending ? <span className="text-amber-700">Trust prompt pending</span> : null}
+            </div>
+            {device.detail ? <div className="mt-3 text-xs text-slate-600">{device.detail}</div> : null}
+            {!device.readiness.paired || !device.readiness.trusted ? (
+              <div className="mt-3">
+                <Button variant="secondary" disabled={iosBusy || device.mode !== "normal"} onClick={() => onPairIosDevice(device.udid)}>
+                  {device.mode === "normal" ? "Attempt Pair" : "Pairing requires normal mode"}
+                </Button>
               </div>
             ) : null}
           </div>
-        ) : null}
-        {flow === "readiness" ? (
-          <div className="space-y-3">
-            {iosDevices.length === 0 ? (
-              <div className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-600 ring-1 ring-slate-200/80">No iPhone/iPad detected.</div>
-            ) : (
-              <>
-              <div className="text-xs font-semibold text-slate-600">
-                {iosReadyCount}/{iosDevices.length} ready
-              </div>
-              {iosDevices.map((d) => (
-                <div key={d.udid} className="rounded-xl bg-slate-50 px-3 py-3 ring-1 ring-slate-200/80">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-sm font-semibold text-slate-900">{d.name ?? "iPhone/iPad"}</div>
-                    <span
-                      className={[
-                        "rounded-full px-2 py-1 text-[11px] font-semibold ring-1",
-                        d.state === "ready" ? "bg-emerald-50 text-emerald-800 ring-emerald-300/70" : "bg-amber-50 text-amber-800 ring-amber-300/70"
-                      ].join(" ")}
-                    >
-                      {d.state === "ready" ? "Ready" : d.state.replaceAll("_", " ")}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-xs text-slate-500">{d.product_type ?? d.model_identifier ?? "Unknown model"} • iOS {d.ios_version ?? "?"}</div>
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                    <span className={d.readiness.connected ? "text-emerald-700" : "text-rose-700"}>{d.readiness.connected ? "✓" : "•"} Connected</span>
-                    <span className={d.readiness.unlocked ? "text-emerald-700" : "text-rose-700"}>{d.readiness.unlocked ? "✓" : "•"} Unlocked</span>
-                    <span className={d.readiness.trusted ? "text-emerald-700" : "text-rose-700"}>{d.readiness.trusted ? "✓" : "•"} Trusted</span>
-                    <span className={d.readiness.paired ? "text-emerald-700" : "text-rose-700"}>{d.readiness.paired ? "✓" : "•"} Paired</span>
-                    {d.readiness.passcode_required ? <span className="text-amber-700">Passcode required</span> : null}
-                    {d.readiness.trust_prompt_pending ? <span className="text-amber-700">Trust prompt pending</span> : null}
-                  </div>
-                  {!d.readiness.paired || !d.readiness.trusted ? (
-                    <div className="mt-2">
-                      <button type="button" className={iosControlSoft} onClick={() => onPairIosDevice(d.udid)}>
-                        Attempt Pair
-                      </button>
-                    </div>
-                  ) : null}
-                  {d.detail ? <div className="mt-1 text-xs text-slate-500">{d.detail}</div> : null}
-                </div>
-              ))}
-              </>
-            )}
-          </div>
-        ) : null}
-        {flow === "readiness" && iosShowRawOutput && iosScanData?.raw_list_output ? (
-          <details className="mt-2 rounded-lg bg-slate-50 px-3 py-2 ring-1 ring-slate-200/80">
-            <summary className="cursor-pointer text-xs font-semibold text-slate-500">Advanced output</summary>
-            <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap text-[11px] leading-5 text-slate-600">{iosScanData.raw_list_output}</pre>
-          </details>
-        ) : null}
-        </motion.div>
-        </AnimatePresence>
-        </div>
-        {flow !== "pick" ? (
-          <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/70 pt-4">
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={iosControlSoft}
-                onClick={() => {
-                  if (step > 0) setStep((s) => s - 1);
-                  else backToFlowPicker();
-                }}
-              >
-                {step > 0 ? "Back" : "All Flows"}
+        ))}
+      </div>
+    )
+  );
+  useEffect(() => {
+    if (!iosRestoreConfirmState) {
+      setRestoreAcknowledged(false);
+      setRestoreConfirmationText("");
+    }
+  }, [iosRestoreConfirmState]);
+  let mainPane: ReactNode;
+  if (activeTask === "overview") {
+    mainPane = (
+      <div className="space-y-6">
+        <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+          <div className={`${workspaceCard} p-6`}>
+            <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">Operator summary</div>
+            <div className="mt-3 text-2xl font-bold tracking-tight text-slate-950">Use one focused task at a time.</div>
+            <div className="mt-2 max-w-[60ch] text-sm leading-6 text-slate-600">
+              This workspace keeps iPhone maintenance actions explicit: select the device, review readiness, run the task, and inspect the result without hidden step navigation.
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
+              <button type="button" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left transition hover:border-slate-300 hover:bg-white" onClick={() => setActiveTask("backup")}>
+                <div className="text-sm font-semibold text-slate-900">1. Backup source iPhone</div>
+                <div className="mt-1 text-xs leading-5 text-slate-600">Create the local backup that will be used for clone or recovery work.</div>
+              </button>
+              <button type="button" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left transition hover:border-slate-300 hover:bg-white" onClick={() => setActiveTask("update")}>
+                <div className="text-sm font-semibold text-slate-900">2. Update target iPhone</div>
+                <div className="mt-1 text-xs leading-5 text-slate-600">Bring a target device to a compatible firmware level before restoring data.</div>
+              </button>
+              <button type="button" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left transition hover:border-slate-300 hover:bg-white" onClick={() => setActiveTask("restore_backup")}>
+                <div className="text-sm font-semibold text-slate-900">3. Restore backup</div>
+                <div className="mt-1 text-xs leading-5 text-slate-600">Apply the chosen backup folder to a ready target device.</div>
               </button>
             </div>
-            <button
-              type="button"
-              className={iosControlPrimary}
-              disabled={!canNext}
-              onClick={() => {
-                if (step < totalSteps - 1) setStep((s) => s + 1);
-                else backToFlowPicker();
-              }}
-            >
-              {step < totalSteps - 1 ? "Next" : "Finish"}
-            </button>
+          </div>
+          <div className={`${workspaceCard} p-6`}>
+            <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">Connected devices</div>
+            <div className="mt-4 grid gap-3">
+              <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                <InlineStat label="Visible" value={String(iosDevices.length)} />
+              </div>
+              <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                <InlineStat label="Ready" value={String(iosReadyCount)} />
+              </div>
+              <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                <InlineStat label="Recovery/DFU" value={String(iosDevices.filter((device) => device.mode === "recovery" || device.mode === "dfu").length)} />
+              </div>
+            </div>
+          </div>
+        </div>
+        {renderReadinessList()}
+      </div>
+    );
+  } else if (activeTask === "wipe_restore") {
+    mainPane = (
+      <div className="space-y-6">
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Select device for wipe restore</div>
+          <div className="mt-3">{renderDevicePicker(wipeEligibleDevices, "Connect a normal, recovery, or DFU-mode iPhone to begin.")}</div>
+          <div className="mt-5">{renderSelectedDeviceSummary(selectedActionDevice, "Select a connected iPhone to see restore details.")}</div>
+        </div>
+        <div className={workspaceCard + " p-6"}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">Wipe restore</div>
+              <div className="mt-1 text-sm text-slate-600">
+                Runs restore preflight first, then opens the destructive confirmation with IPSW and readiness checks.
+              </div>
+            </div>
+            <Button variant="danger" disabled={!selectedActionDevice || iosBusy} onClick={() => selectedActionDevice && onRestoreIosDevice(selectedActionDevice.udid)}>
+              Run Wipe Restore
+            </Button>
+          </div>
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            This is a technician-only destructive action. Recovery and DFU mode are supported. The device-specific confirmation and IPSW verification appear before flashing starts.
+          </div>
+        </div>
+        {iosOperationProgress?.operation === "Firmware Preparation" && iosOperationProgress.status === "running" ? (
+          <div className={workspaceCard + " p-6"}>
+            <div className="text-sm font-semibold text-slate-900">Preparing firmware</div>
+            <div className="mt-2 text-sm leading-6 text-slate-600">
+              Signed IPSW resolution and download happen here. This can take time on the first run, especially when the firmware is not already cached on this workstation.
+            </div>
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              {iosActionMsg ?? "Preparing firmware…"}
+            </div>
           </div>
         ) : null}
+        {iosRestoreConfirmState ? (
+          <div className="rounded-[24px] border border-rose-200 bg-rose-50/70 p-6 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-rose-700">Awaiting confirmation</div>
+                <div className="mt-2 text-xl font-bold tracking-tight text-rose-950">Preflight passed. Review the exact restore target before flashing.</div>
+              </div>
+              <Badge tone="warn" label="Destructive" />
+            </div>
+            <div className="mt-4 grid gap-3 text-sm text-slate-700 sm:grid-cols-2">
+              <div className="rounded-2xl border border-rose-200 bg-white px-4 py-3">
+                <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Device</div>
+                <div className="mt-1 font-semibold text-slate-900">{iosRestoreConfirmState.deviceLabel}</div>
+                <div className="mt-1 text-xs text-slate-600">{iosRestoreConfirmState.udid}</div>
+              </div>
+              <div className="rounded-2xl border border-rose-200 bg-white px-4 py-3">
+                <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Firmware</div>
+                <div className="mt-1 font-semibold text-slate-900">
+                  {iosRestoreConfirmState.artifact ? `${iosRestoreConfirmState.artifact.version} (${iosRestoreConfirmState.artifact.buildid})` : "Resolved during preflight"}
+                </div>
+                <div className="mt-1 text-xs text-slate-600">
+                  {iosRestoreConfirmState.artifact?.local_path ?? "IPSW cached/downloaded and verified during preflight"}
+                </div>
+              </div>
+            </div>
+            {iosRestoreConfirmState.preflight.checks.length ? (
+              <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-4">
+                <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Preflight checks</div>
+                <div className="mt-3 space-y-2">
+                  {iosRestoreConfirmState.preflight.checks.map((check) => (
+                    <div key={check.key} className="flex items-start gap-3 rounded-2xl bg-slate-50 px-3 py-3">
+                      <span className={check.ok ? "text-emerald-700" : "text-rose-700"}>{check.ok ? "✓" : "•"}</span>
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900">{check.label}</div>
+                        <div className="mt-1 text-xs text-slate-600">{check.detail}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <label className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-amber-300"
+                checked={restoreAcknowledged}
+                onChange={(event) => setRestoreAcknowledged(event.target.checked)}
+              />
+              <span>I confirm this is the correct device, customer data has been accounted for, and I want to start an irreversible wipe restore.</span>
+            </label>
+            <label className="mt-4 block">
+              <div className="text-sm font-semibold text-slate-900">
+                Type <span className="font-mono">{confirmationToken}</span> to continue
+              </div>
+              <input
+                type="text"
+                value={restoreConfirmationText}
+                onChange={(event) => setRestoreConfirmationText(event.target.value)}
+                className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none ring-0 focus:border-cyan-400"
+                placeholder="Type the confirmation token"
+              />
+            </label>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={onCancelRestoreConfirm}>
+                Cancel
+              </Button>
+              <Button variant="danger" disabled={!restoreConfirmReady} onClick={onConfirmRestoreIosDevice}>
+                Start Wipe Restore
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  } else if (activeTask === "update") {
+    const updateBlocked = selectedActionDevice?.mode === "dfu";
+    mainPane = (
+      <div className="space-y-6">
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Select device for update</div>
+          <div className="mt-3">{renderDevicePicker(updateEligibleDevices, "Connect a normal or recovery-mode iPhone to run an update.")}</div>
+          <div className="mt-5">{renderSelectedDeviceSummary(selectedActionDevice, "Select a connected iPhone to review update readiness.")}</div>
+        </div>
+        <div className={workspaceCard + " p-6"}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">In-place firmware update</div>
+              <div className="mt-1 text-sm text-slate-600">Use this when the device is recoverable and you want to avoid a full wipe.</div>
+            </div>
+            <Button variant="primary" disabled={!selectedActionDevice || !!updateBlocked || iosBusy} onClick={() => selectedActionDevice && onUpdateIosDevice(selectedActionDevice.udid)}>
+              Start Update
+            </Button>
+          </div>
+          {updateBlocked ? (
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              DFU mode supports wipe restore only. Move the device to recovery or normal mode to use update.
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  } else if (activeTask === "backup") {
+    mainPane = (
+      <div className="space-y-6">
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Select device to back up</div>
+          <div className="mt-3">{renderDevicePicker(normalReadyDevices, "A ready normal-mode iPhone is required for backup.")}</div>
+          <div className="mt-5">{renderSelectedDeviceSummary(selectedActionDevice, "Select a ready iPhone to create a disk backup.")}</div>
+        </div>
+        <div className={workspaceCard + " p-6"}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">Backup to disk</div>
+              <div className="mt-1 text-sm text-slate-600">Prompts for a destination folder and uses the current encrypted-backup preference.</div>
+            </div>
+            <Button variant="primary" disabled={!selectedActionDevice || selectedActionDevice.mode !== "normal" || iosBusy} onClick={() => selectedActionDevice && onBackupIosDevice(selectedActionDevice.udid)}>
+              Create Backup
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  } else if (activeTask === "restore_backup") {
+    mainPane = (
+      <div className="space-y-6">
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Select target device</div>
+          <div className="mt-3">{renderDevicePicker(normalReadyDevices, "A ready normal-mode iPhone is required to restore a backup.")}</div>
+          <div className="mt-5">{renderSelectedDeviceSummary(selectedActionDevice, "Select the target iPhone for backup restore.")}</div>
+        </div>
+        <div className={workspaceCard + " p-6"}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">Restore from backup folder</div>
+              <div className="mt-1 text-sm text-slate-600">Prompts for the backup folder and passphrase, if the archive is encrypted.</div>
+            </div>
+            <Button variant="primary" disabled={!selectedActionDevice || selectedActionDevice.mode !== "normal" || iosBusy} onClick={() => selectedActionDevice && onRestoreFromBackupIosDevice(selectedActionDevice.udid)}>
+              Restore Backup
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  } else {
+    mainPane = (
+      <div className="space-y-6">
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Connected iPhone readiness</div>
+          <div className="mt-2 text-sm text-slate-600">Trust, pairing, lock state, and device mode are shown inline so the operator can act without leaving the screen.</div>
+        </div>
+        {renderReadinessList()}
+      </div>
+    );
+  }
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-4" style={{ fontFamily: "IBM Plex Sans, Inter, -apple-system, BlinkMacSystemFont, sans-serif" }}>
+      <section className={workspaceCard + " overflow-hidden"}>
+        <div className="border-b border-slate-200 px-6 py-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">{activeTaskMeta[activeTask].eyebrow}</div>
+              <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{activeTaskMeta[activeTask].label}</h2>
+              <p className="mt-2 max-w-[72ch] text-sm leading-6 text-slate-600">{activeTaskMeta[activeTask].description}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {iosMockEnabled ? <Badge tone="warn" label="Mock mode" /> : null}
+              <Button variant="secondary" onClick={onBack}>
+                Back to Home
+              </Button>
+            </div>
+          </div>
+        </div>
+        <div className="grid gap-0 xl:grid-cols-[260px_minmax(0,1fr)]">
+          <aside className="border-b border-slate-200 bg-slate-50/80 p-4 xl:border-b-0 xl:border-r">
+            <div className="space-y-2">
+              <button type="button" className={railButton("overview")} onClick={() => setActiveTask("overview")}>
+                <div className="text-sm font-semibold">Overview</div>
+                <div className={`mt-1 text-xs ${activeTask === "overview" ? "text-slate-300" : "text-slate-500"}`}>Clone guidance and connected-device summary.</div>
+              </button>
+              <button type="button" className={railButton("wipe_restore", true)} onClick={() => setActiveTask("wipe_restore")}>
+                <div className="text-sm font-semibold">Wipe Restore</div>
+                <div className={`mt-1 text-xs ${activeTask === "wipe_restore" ? "text-rose-100" : "text-slate-500"}`}>Signed restore for normal, recovery, and DFU mode.</div>
+              </button>
+              <button type="button" className={railButton("update")} onClick={() => setActiveTask("update")}>
+                <div className="text-sm font-semibold">Update iOS</div>
+                <div className={`mt-1 text-xs ${activeTask === "update" ? "text-slate-300" : "text-slate-500"}`}>In-place firmware update without a wipe.</div>
+              </button>
+              <button type="button" className={railButton("backup")} onClick={() => setActiveTask("backup")}>
+                <div className="text-sm font-semibold">Backup to Disk</div>
+                <div className={`mt-1 text-xs ${activeTask === "backup" ? "text-slate-300" : "text-slate-500"}`}>Create the local backup used for clone or recovery work.</div>
+              </button>
+              <button type="button" className={railButton("restore_backup")} onClick={() => setActiveTask("restore_backup")}>
+                <div className="text-sm font-semibold">Restore from Backup</div>
+                <div className={`mt-1 text-xs ${activeTask === "restore_backup" ? "text-slate-300" : "text-slate-500"}`}>Apply a chosen backup folder to a ready device.</div>
+              </button>
+              <button type="button" className={railButton("readiness")} onClick={() => setActiveTask("readiness")}>
+                <div className="text-sm font-semibold">Device Readiness</div>
+                <div className={`mt-1 text-xs ${activeTask === "readiness" ? "text-slate-300" : "text-slate-500"}`}>Trust, pairing, lock, and mode details for every device.</div>
+              </button>
+            </div>
+            <div className="mt-6 rounded-2xl border border-slate-200 bg-white px-4 py-4">
+              <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Backend status</div>
+              <div className="mt-3 flex items-center gap-2 text-sm text-slate-700">
+                <span className={["inline-block h-2.5 w-2.5 rounded-full", iosBackend?.ready ? "bg-emerald-500" : "bg-amber-500"].join(" ")} />
+                <span>{iosBackend?.ready ? "iOS tools ready" : "Setup required"}</span>
+              </div>
+              <div className="mt-3 text-xs text-slate-500">
+                {iosLastScanAt ? `Last scan ${new Date(iosLastScanAt).toLocaleTimeString()}` : "Waiting for first scan…"}
+              </div>
+              <div className="mt-4 grid gap-2">
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <InlineStat label="Visible devices" value={String(iosDevices.length)} />
+                </div>
+                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                  <InlineStat label="Ready" value={String(iosReadyCount)} />
+                </div>
+              </div>
+            </div>
+          </aside>
+          <div className="space-y-4 p-4 sm:p-6">
+            {showProgressCard ? (
+              <div className={workspaceCard + " p-5"}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Live task state</div>
+                    <div className="mt-1 text-lg font-semibold text-slate-950">{iosOperationProgress?.operation}</div>
+                  </div>
+                  <Badge tone={summaryTone} label={iosOperationProgress?.status ?? "idle"} />
+                </div>
+                <div className="mt-4">
+                  <Progress value={opProgress} />
+                </div>
+                {opStages.length > 0 ? <div className="mt-2 text-sm text-slate-600">{stageLabel(opStages[Math.max(currentIdx, 0)]?.stage ?? opStages[0]!.stage)}</div> : null}
+              </div>
+            ) : null}
+            {iosActionMsg ? (
+              <div className={workspaceCard + ` px-4 py-3 text-sm ${iosOperationProgress?.status === "failed" ? "text-rose-800" : "text-slate-700"}`}>
+                {iosActionMsg}
+              </div>
+            ) : null}
+            {iosScanData?.error ? (
+              <div className={workspaceCard + " border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"}>
+                {iosScanData.error}
+              </div>
+            ) : null}
+            {mainPane}
+            {iosShowRawOutput && iosScanData?.raw_list_output ? (
+              <details className={workspaceCard + " px-4 py-3"}>
+                <summary className="cursor-pointer text-sm font-semibold text-slate-700">Advanced scan output</summary>
+                <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap text-[11px] leading-5 text-slate-600">{iosScanData.raw_list_output}</pre>
+              </details>
+            ) : null}
+          </div>
+        </div>
       </section>
     </div>
   );

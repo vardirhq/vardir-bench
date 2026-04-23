@@ -5,17 +5,29 @@ import {
   createMockIosScanResult,
   iosBackendStatus as fetchIosBackendStatus,
   iosBackupToDisk,
+  iosFirmwarePrepareArtifact,
+  iosFirmwareRestorePreflight,
   iosFirmwareRestore,
   iosFirmwareUpdate,
   iosPair,
   iosRestoreFromBackup,
   iosScan,
+  type IosFirmwareArtifact,
+  type IosFirmwareArtifactPrepareResult,
+  type IosFirmwarePreflight,
   type IosBackendStatus,
   type IosFirmwareStage,
   type IosScanResult
 } from "../native/ios";
 
 export type IosStartFlow = "pick" | "clone" | "backup_restore" | "firmware" | "readiness";
+
+export type IosRestoreConfirmState = {
+  udid: string;
+  deviceLabel: string;
+  preflight: IosFirmwarePreflight;
+  artifact: IosFirmwareArtifact | null;
+};
 
 type UseIosToolsParams = {
   isTauri: boolean;
@@ -30,7 +42,7 @@ export function useIosTools(params: UseIosToolsParams) {
   const { isTauri, iosMockEnabled, iosAllowWipeRestore, iosBackupEncryptedDefault, iosScanIntervalSec, iosAutoRefreshOnOpen } = params;
   const [iosPageOpen, setIosPageOpen] = useState(false);
   const [iosStartFlow, setIosStartFlow] = useState<IosStartFlow>("pick");
-  const [iosRestoreConfirmUdid, setIosRestoreConfirmUdid] = useState<string | null>(null);
+  const [iosRestoreConfirmState, setIosRestoreConfirmState] = useState<IosRestoreConfirmState | null>(null);
   const [iosBackend, setIosBackend] = useState<IosBackendStatus | null>(null);
   const [iosScanData, setIosScanData] = useState<IosScanResult>({ devices: [] });
   const [iosLastScanAt, setIosLastScanAt] = useState<number | null>(null);
@@ -90,6 +102,7 @@ export function useIosTools(params: UseIosToolsParams) {
 
   const closeIosTools = useCallback(() => {
     setIosPageOpen(false);
+    setIosRestoreConfirmState(null);
   }, []);
 
   const pairIosDevice = useCallback(async (udid: string) => {
@@ -225,8 +238,105 @@ export function useIosTools(params: UseIosToolsParams) {
       setIosActionMsg(`Restore is not available in ${mode} mode.`);
       return;
     }
-    setIosRestoreConfirmUdid(udid);
-  }, [iosAllowWipeRestore, iosScanData.devices, isTauri]);
+    setIosActionMsg("Running iOS restore preflight…");
+    setIosOperationProgress({
+      operation: "Quick Preflight",
+      status: "running",
+      stages: [
+        { stage: "preflight", message: "Checking tooling, connection, and readiness" }
+      ],
+      currentStage: "preflight",
+      updatedAt: Date.now()
+    });
+    try {
+      const prepared = await iosFirmwareRestorePreflight(udid);
+      if (!prepared.ok) {
+        setIosActionMsg(`Restore preflight failed: ${prepared.detail ?? prepared.preflight.blocking_reason ?? "unknown error"}`);
+        setIosOperationProgress({
+          operation: "Quick Preflight",
+          status: "failed",
+          stages: [{ stage: "preflight", message: "Preflight failed" }],
+          currentStage: "preflight",
+          updatedAt: Date.now()
+        });
+        return;
+      }
+      setIosActionMsg("Quick preflight passed. Preparing signed firmware…");
+      setIosOperationProgress({
+        operation: "Firmware Preparation",
+        status: "running",
+        stages: [
+          { stage: "resolving_ipsw", message: "Resolving signed IPSW" },
+          { stage: "preparing_firmware", message: "Downloading or verifying firmware cache" },
+          { stage: "firmware_ready", message: "Firmware ready" }
+        ],
+        currentStage: "resolving_ipsw",
+        updatedAt: Date.now()
+      });
+      let artifactResult: IosFirmwareArtifactPrepareResult;
+      try {
+        if (iosMockEnabled) {
+          artifactResult = {
+            ok: true,
+            state: "firmware_ready",
+            detail: "Mock: signed firmware prepared.",
+            artifact: prepared.artifact ?? null,
+            stages: [
+              { stage: "resolving_ipsw", message: "Resolved signed IPSW metadata" },
+              { stage: "preparing_firmware", message: "Mock firmware ready" },
+              { stage: "firmware_ready", message: "Firmware ready" }
+            ]
+          };
+        } else {
+          artifactResult = await iosFirmwarePrepareArtifact(udid);
+        }
+      } catch (e: unknown) {
+        setIosActionMsg(`Firmware preparation failed: ${e instanceof Error ? e.message : String(e)}`);
+        setIosOperationProgress({
+          operation: "Firmware Preparation",
+          status: "failed",
+          stages: [
+            { stage: "resolving_ipsw", message: "Resolved signed IPSW metadata" },
+            { stage: "preparing_firmware", message: "Firmware preparation failed" }
+          ],
+          currentStage: "preparing_firmware",
+          updatedAt: Date.now()
+        });
+        return;
+      }
+      if (!artifactResult.ok) {
+        const failedStages = artifactResult.stages.length > 0 ? artifactResult.stages : [{ stage: "preparing_firmware", message: "Firmware preparation failed" }];
+        const lastStage = failedStages[failedStages.length - 1]?.stage ?? "preparing_firmware";
+        setIosActionMsg(`Firmware preparation failed: ${artifactResult.detail ?? "unknown error"}`);
+        setIosOperationProgress({
+          operation: "Firmware Preparation",
+          status: "failed",
+          stages: failedStages,
+          currentStage: lastStage,
+          updatedAt: Date.now()
+        });
+        return;
+      }
+      setIosRestoreConfirmState({
+        udid,
+        deviceLabel: device?.name ?? device?.product_type ?? device?.model_identifier ?? udid,
+        preflight: prepared.preflight,
+        artifact: artifactResult.artifact ?? null
+      });
+      const prepDetail = artifactResult.detail ?? "Signed firmware prepared.";
+      setIosActionMsg(`${prepDetail} Review the confirmation panel before starting the wipe restore.`);
+      setIosOperationProgress(null);
+    } catch (e: unknown) {
+      setIosActionMsg(e instanceof Error ? e.message : String(e));
+      setIosOperationProgress({
+        operation: "Quick Preflight",
+        status: "failed",
+        stages: [{ stage: "preflight", message: "Preflight failed" }],
+        currentStage: "preflight",
+        updatedAt: Date.now()
+      });
+    }
+  }, [iosAllowWipeRestore, iosMockEnabled, iosScanData.devices, isTauri]);
 
   const backupIosDeviceToDisk = useCallback(async (udid: string) => {
     if (!isTauri) return;
@@ -367,9 +477,10 @@ export function useIosTools(params: UseIosToolsParams) {
 
   const confirmRestoreIosDevice = useCallback(async () => {
     if (!isTauri) return;
-    const udid = iosRestoreConfirmUdid;
-    if (!udid) return;
-    setIosRestoreConfirmUdid(null);
+    const pending = iosRestoreConfirmState;
+    if (!pending) return;
+    const { udid, artifact } = pending;
+    setIosRestoreConfirmState(null);
     if (iosMockEnabled) {
       setIosActionMsg("Mock: restore finished (completed).");
       setIosOperationProgress({
@@ -411,8 +522,8 @@ export function useIosTools(params: UseIosToolsParams) {
         : "";
       setIosActionMsg(
         r.ok
-          ? `Restore finished (${r.state}).${stageSummary ? ` Stages: ${stageSummary}` : ""}${trustHint}`
-          : `Restore failed (${r.state}): ${r.detail ?? "unknown error"}`
+          ? `Restore finished (${r.state}).${stageSummary ? ` Stages: ${stageSummary}` : ""}${artifact?.version ? ` IPSW: ${artifact.version} (${artifact.buildid}).` : ""}${trustHint}`
+          : `Restore failed (${r.state}): ${r.detail ?? "unknown error"}${r.recovery_guidance ? ` ${r.recovery_guidance}` : ""}`
       );
       setIosOperationProgress({
         operation: "Restore (Wipe)",
@@ -431,15 +542,15 @@ export function useIosTools(params: UseIosToolsParams) {
         updatedAt: Date.now()
       }));
     }
-  }, [iosMockEnabled, iosRestoreConfirmUdid, isTauri, refreshIos]);
+  }, [iosMockEnabled, iosRestoreConfirmState, isTauri, refreshIos]);
 
   return {
     iosPageOpen,
     setIosPageOpen,
     closeIosTools,
     iosStartFlow,
-    iosRestoreConfirmUdid,
-    setIosRestoreConfirmUdid,
+    iosRestoreConfirmState,
+    setIosRestoreConfirmState,
     iosBackend,
     iosScanData,
     iosLastScanAt,

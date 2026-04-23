@@ -24,6 +24,7 @@ export type IosDeviceReadiness = {
 
 export type IosDevice = {
   udid: string;
+  ecid?: string | null;
   name?: string | null;
   model_identifier?: string | null;
   product_type?: string | null;
@@ -51,11 +52,59 @@ export type IosFirmwareStage = {
   message: string;
 };
 
+export type IosFirmwareArtifact = {
+  source: string;
+  identifier: string;
+  version: string;
+  buildid: string;
+  signed: boolean;
+  url: string;
+  sha256?: string | null;
+  file_size_bytes?: number | null;
+  local_path?: string | null;
+  cached: boolean;
+};
+
+export type IosFirmwarePreflightCheck = {
+  key: string;
+  label: string;
+  ok: boolean;
+  severity: "blocking" | "warning" | string;
+  detail: string;
+};
+
+export type IosFirmwarePreflight = {
+  ok: boolean;
+  blocking_reason?: string | null;
+  checks: IosFirmwarePreflightCheck[];
+  operator_notes: string[];
+};
+
+export type IosFirmwarePrepareResult = {
+  ok: boolean;
+  detail?: string | null;
+  preflight: IosFirmwarePreflight;
+  artifact?: IosFirmwareArtifact | null;
+};
+
+export type IosFirmwareArtifactPrepareResult = {
+  ok: boolean;
+  state: string;
+  detail?: string | null;
+  artifact?: IosFirmwareArtifact | null;
+  stages: IosFirmwareStage[];
+};
+
 export type IosFirmwareResult = {
   ok: boolean;
   operation: "update" | "restore" | string;
   state: string;
+  outcome_code: string;
   detail?: string | null;
+  recovery_guidance?: string | null;
+  last_stage?: string | null;
+  preflight?: IosFirmwarePreflight | null;
+  artifact?: IosFirmwareArtifact | null;
   stages: IosFirmwareStage[];
   raw_output?: string | null;
 };
@@ -87,7 +136,8 @@ export function createMockIosBackendStatus(): IosBackendStatus {
       { name: "idevice_id", present: true, version: "mock-1.0" },
       { name: "ideviceinfo", present: true, version: "mock-1.0" },
       { name: "idevicebackup2", present: true, version: "mock-1.0" },
-      { name: "idevicerestore", present: true, version: "mock-1.0" }
+      { name: "idevicerestore", present: true, version: "mock-1.0" },
+      { name: "irecovery", present: true, version: "mock-1.0" }
     ]
   };
 }
@@ -97,6 +147,7 @@ export function createMockIosScanResult(): IosScanResult {
     devices: [
       {
         udid: "00008020-MOCKREADY",
+        ecid: null,
         name: "Mock iPhone Ready",
         model_identifier: "D33pAP",
         product_type: "iPhone13,2",
@@ -115,6 +166,7 @@ export function createMockIosScanResult(): IosScanResult {
       },
       {
         udid: "00008020-MOCKLOCK",
+        ecid: null,
         name: "Mock iPhone Locked",
         model_identifier: "D79AP",
         product_type: "iPhone12,1",
@@ -161,6 +213,14 @@ export async function iosFirmwareRestore(udid: string): Promise<IosFirmwareResul
   return await tauriInvoke<IosFirmwareResult>("ios_firmware_restore", { udid });
 }
 
+export async function iosFirmwareRestorePreflight(udid: string): Promise<IosFirmwarePrepareResult> {
+  return await tauriInvoke<IosFirmwarePrepareResult>("ios_firmware_restore_preflight", { udid });
+}
+
+export async function iosFirmwarePrepareArtifact(udid: string): Promise<IosFirmwareArtifactPrepareResult> {
+  return await tauriInvoke<IosFirmwareArtifactPrepareResult>("ios_firmware_prepare_artifact", { udid });
+}
+
 export async function iosBackupToDisk(udid: string, outputRoot: string, encrypted = true, password?: string): Promise<IosBackupResult> {
   return await tauriInvoke<IosBackupResult>("ios_backup_to_disk", { udid, outputRoot, encrypted, password });
 }
@@ -174,6 +234,8 @@ export interface IOSBackend {
   getBackendStatus: () => Promise<IosBackendStatus>;
   pair: (udid: string) => Promise<IosPairResult>;
   updateFirmware: (udid: string) => Promise<IosFirmwareResult>;
+  restoreFirmwarePreflight: (udid: string) => Promise<IosFirmwarePrepareResult>;
+  prepareRestoreArtifact: (udid: string) => Promise<IosFirmwareArtifactPrepareResult>;
   restoreFirmware: (udid: string) => Promise<IosFirmwareResult>;
   backupToDisk: (udid: string, outputRoot: string, encrypted: boolean, password?: string) => Promise<IosBackupResult>;
   restoreFromBackup: (udid: string, backupPath: string, password?: string) => Promise<IosRestoreResult>;
@@ -194,6 +256,14 @@ export class TauriIOSBackend implements IOSBackend {
 
   async updateFirmware(udid: string): Promise<IosFirmwareResult> {
     return await iosFirmwareUpdate(udid);
+  }
+
+  async restoreFirmwarePreflight(udid: string): Promise<IosFirmwarePrepareResult> {
+    return await iosFirmwareRestorePreflight(udid);
+  }
+
+  async prepareRestoreArtifact(udid: string): Promise<IosFirmwareArtifactPrepareResult> {
+    return await iosFirmwarePrepareArtifact(udid);
   }
 
   async restoreFirmware(udid: string): Promise<IosFirmwareResult> {
