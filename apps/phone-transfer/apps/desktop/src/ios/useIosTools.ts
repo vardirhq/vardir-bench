@@ -20,6 +20,20 @@ import {
   type IosScanResult
 } from "../native/ios";
 
+function iosVersionNewer(source: string, target: string): boolean {
+  const parse = (v: string) => v.split(".").map((p) => parseInt(p, 10) || 0);
+  const a = parse(source);
+  const b = parse(target);
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av > bv) return true;
+    if (av < bv) return false;
+  }
+  return false;
+}
+
 export type IosStartFlow = "pick" | "clone" | "backup_restore" | "firmware" | "readiness";
 
 export type IosRestoreConfirmState = {
@@ -338,25 +352,15 @@ export function useIosTools(params: UseIosToolsParams) {
     }
   }, [iosAllowWipeRestore, iosMockEnabled, iosScanData.devices, isTauri]);
 
-  const backupIosDeviceToDisk = useCallback(async (udid: string) => {
+  const backupIosDeviceToDisk = useCallback(async (udid: string, passphrase: string | undefined, encrypted: boolean) => {
     if (!isTauri) return;
     const outputRoot = await pickFolder();
     if (!outputRoot) return;
-    const encrypted = iosBackupEncryptedDefault;
-    if (!encrypted) {
-      const ok = window.confirm("Unencrypted backup selected. This may reduce migration completeness and security. Continue?");
-      if (!ok) return;
+    if (encrypted && (!passphrase || passphrase.trim().length < 8)) {
+      setIosActionMsg("Encrypted backup requires a passphrase with at least 8 characters.");
+      return;
     }
-    let passphrase: string | undefined;
-    if (encrypted) {
-      const entered = window.prompt("Backup passphrase for encrypted iOS backup (minimum 8 characters).", "");
-      if (entered === null) return;
-      if (entered.trim().length < 8) {
-        setIosActionMsg("Encrypted backup requires a passphrase with at least 8 characters.");
-        return;
-      }
-      passphrase = entered.trim();
-    }
+    const passphraseToUse = encrypted ? passphrase?.trim() : undefined;
     if (iosMockEnabled) {
       setIosActionMsg(`Mock: ${encrypted ? "encrypted" : "unencrypted"} backup completed in ${outputRoot}.`);
       setIosOperationProgress({
@@ -387,7 +391,7 @@ export function useIosTools(params: UseIosToolsParams) {
       updatedAt: Date.now()
     });
     try {
-      const r = await iosBackupToDisk(udid, outputRoot, encrypted, passphrase);
+      const r = await iosBackupToDisk(udid, outputRoot, encrypted, passphraseToUse);
       const stageSummary = r.stages.map((s) => s.stage).join(" -> ");
       setIosActionMsg(
         r.ok
@@ -412,14 +416,12 @@ export function useIosTools(params: UseIosToolsParams) {
         updatedAt: Date.now()
       }));
     }
-  }, [iosBackupEncryptedDefault, iosMockEnabled, isTauri, refreshIos]);
+  }, [iosMockEnabled, isTauri, refreshIos]);
 
-  const restoreIosDeviceFromBackup = useCallback(async (udid: string) => {
+  const restoreIosDeviceFromBackup = useCallback(async (udid: string, passphrase: string | undefined) => {
     if (!isTauri) return;
     const backupPath = await pickFolder();
     if (!backupPath) return;
-    const passphrase = window.prompt("Backup passphrase (if encrypted). Leave blank if not required.", "");
-    if (passphrase === null) return;
     if (iosMockEnabled) {
       setIosActionMsg(`Mock: restore from backup completed using ${backupPath}.`);
       setIosOperationProgress({
@@ -448,7 +450,7 @@ export function useIosTools(params: UseIosToolsParams) {
       updatedAt: Date.now()
     });
     try {
-      const r = await iosRestoreFromBackup(udid, backupPath, passphrase.trim() ? passphrase : undefined);
+      const r = await iosRestoreFromBackup(udid, backupPath, passphrase?.trim() || undefined);
       const stageSummary = r.stages.map((s) => s.stage).join(" -> ");
       setIosActionMsg(
         r.ok
@@ -544,6 +546,112 @@ export function useIosTools(params: UseIosToolsParams) {
     }
   }, [iosMockEnabled, iosRestoreConfirmState, isTauri, refreshIos]);
 
+  const cloneIosDevices = useCallback(async (sourceUdid: string, targetUdid: string, passphrase: string | undefined) => {
+    if (!isTauri) return;
+    const outputRoot = await pickFolder();
+    if (!outputRoot) return;
+
+    if (iosMockEnabled) {
+      setIosOperationProgress({
+        operation: "Clone iOS→iOS",
+        status: "completed",
+        stages: [
+          { stage: "backup_source", message: "Backed up source" },
+          { stage: "restore_target", message: "Restored to target" }
+        ],
+        currentStage: "restore_target",
+        updatedAt: Date.now()
+      });
+      setIosActionMsg("Mock: clone completed.");
+      return;
+    }
+
+    const passphraseToUse = passphrase?.trim() || undefined;
+
+    // Step 1: Backup source
+    setIosOperationProgress({
+      operation: "Clone iOS→iOS",
+      status: "running",
+      stages: [
+        { stage: "backup_source", message: "Backing up source" },
+        { stage: "restore_target", message: "Restoring to target" }
+      ],
+      currentStage: "backup_source",
+      updatedAt: Date.now()
+    });
+    setIosActionMsg("Clone step 1/3: backing up source iPhone…");
+    let backupPath: string;
+    try {
+      const r = await iosBackupToDisk(sourceUdid, outputRoot, true, passphraseToUse);
+      if (!r.ok || !r.backup_path) {
+        setIosActionMsg(`Clone failed at backup: ${r.detail ?? "unknown error"}`);
+        setIosOperationProgress((prev) => ({ ...prev!, status: "failed", updatedAt: Date.now() }));
+        return;
+      }
+      backupPath = r.backup_path;
+    } catch (e: unknown) {
+      setIosActionMsg(`Clone failed at backup: ${e instanceof Error ? e.message : String(e)}`);
+      setIosOperationProgress((prev) => ({ ...prev!, status: "failed", updatedAt: Date.now() }));
+      return;
+    }
+
+    // Step 2: Update target if iOS version is older than source
+    const sourceDev = iosScanData.devices.find((d) => d.udid === sourceUdid);
+    const targetDev = iosScanData.devices.find((d) => d.udid === targetUdid);
+    const sourceVer = sourceDev?.ios_version ?? "";
+    const targetVer = targetDev?.ios_version ?? "";
+    const needsUpdate = sourceVer && targetVer && iosVersionNewer(sourceVer, targetVer);
+    if (needsUpdate) {
+      setIosOperationProgress({
+        operation: "Clone iOS→iOS",
+        status: "running",
+        stages: [
+          { stage: "backup_source", message: "Source backed up" },
+          { stage: "update_target", message: "Updating target" },
+          { stage: "restore_target", message: "Restoring to target" }
+        ],
+        currentStage: "update_target",
+        updatedAt: Date.now()
+      });
+      setIosActionMsg(`Clone step 2/3: updating target (iOS ${targetVer} → ${sourceVer} required)…`);
+      try {
+        const r = await iosFirmwareUpdate(targetUdid);
+        if (!r.ok) {
+          setIosActionMsg(`Clone failed at target update: ${r.detail ?? "unknown error"}`);
+          setIosOperationProgress((prev) => ({ ...prev!, status: "failed", updatedAt: Date.now() }));
+          return;
+        }
+        await refreshIos();
+      } catch (e: unknown) {
+        setIosActionMsg(`Clone failed at target update: ${e instanceof Error ? e.message : String(e)}`);
+        setIosOperationProgress((prev) => ({ ...prev!, status: "failed", updatedAt: Date.now() }));
+        return;
+      }
+    }
+
+    // Step 3: Restore backup to target
+    setIosOperationProgress((prev) => ({
+      ...prev!,
+      currentStage: "restore_target",
+      updatedAt: Date.now()
+    }));
+    setIosActionMsg("Clone step 3/3: restoring backup to target iPhone…");
+    try {
+      const r = await iosRestoreFromBackup(targetUdid, backupPath, passphraseToUse);
+      if (r.ok) {
+        setIosActionMsg(`Clone complete. Restored iOS ${sourceVer || "?"} to target.`);
+        setIosOperationProgress((prev) => ({ ...prev!, status: "completed", updatedAt: Date.now() }));
+      } else {
+        setIosActionMsg(`Clone failed at restore: ${r.detail ?? "unknown error"}`);
+        setIosOperationProgress((prev) => ({ ...prev!, status: "failed", updatedAt: Date.now() }));
+      }
+      await refreshIos();
+    } catch (e: unknown) {
+      setIosActionMsg(`Clone failed at restore: ${e instanceof Error ? e.message : String(e)}`);
+      setIosOperationProgress((prev) => ({ ...prev!, status: "failed", updatedAt: Date.now() }));
+    }
+  }, [iosMockEnabled, iosScanData.devices, isTauri, refreshIos]);
+
   return {
     iosPageOpen,
     setIosPageOpen,
@@ -563,6 +671,7 @@ export function useIosTools(params: UseIosToolsParams) {
     restoreIosDevice,
     backupIosDeviceToDisk,
     restoreIosDeviceFromBackup,
-    confirmRestoreIosDevice
+    confirmRestoreIosDevice,
+    cloneIosDevices
   };
 }

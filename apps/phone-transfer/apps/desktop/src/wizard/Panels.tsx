@@ -19,7 +19,7 @@ export function StepList({
   onStepClick?: (index: number) => void;
 }) {
   return (
-    <nav className="rounded-[30px] bg-[linear-gradient(180deg,rgba(255,252,247,0.92),rgba(244,248,245,0.82))] p-3 sm:p-4 ring-1 ring-slate-300/60 shadow-[0_30px_60px_-44px_rgba(15,23,42,0.42)] backdrop-blur-md">
+    <nav className="rounded-2xl border border-slate-200 bg-white p-3">
       <div className="px-2 pb-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-500">Journey</div>
       <ol className="space-y-1">
         {steps.map((s, i) => {
@@ -35,8 +35,8 @@ export function StepList({
                 className={[
                   "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition",
                   current
-                    ? "bg-[linear-gradient(135deg,rgba(226,243,241,0.98),rgba(250,244,232,0.96))] ring-1 ring-cyan-300/50 shadow-[0_16px_28px_-24px_rgba(15,110,127,0.55)]"
-                    : "hover:bg-white/90",
+                    ? "bg-blue-50 border border-blue-200"
+                    : "hover:bg-slate-50",
                   clickable ? "" : "cursor-not-allowed opacity-60 hover:bg-transparent"
                 ].join(" ")}
                 aria-current={current ? "step" : undefined}
@@ -85,17 +85,17 @@ export function WelcomeScreen({
 }) {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4">
-      <section className="rounded-[24px] bg-white px-6 py-6 ring-1 ring-slate-300 shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white px-6 py-6">
         <div className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-500">Phone Transfer Assistant</div>
         <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Choose a workflow</h2>
         <p className="mt-2 max-w-[58ch] text-sm leading-6 text-slate-600">Start a transfer, run intake checks, or open iOS utilities. Advanced actions stay inside each workflow.</p>
       </section>
 
       <section className="grid items-start gap-4 md:grid-cols-2">
-        <div className={["rounded-[22px] bg-white p-5 ring-1 transition", selectedMode === "transfer" ? "ring-blue-400 shadow-sm" : "ring-slate-300 hover:ring-slate-400"].join(" ")}>
+        <div className={["rounded-2xl bg-white p-5 border transition", selectedMode === "transfer" ? "border-blue-400 bg-blue-50/40" : "border-slate-200 hover:border-slate-300"].join(" ")}>
           <button type="button" onClick={onChooseTransferMenu} className="w-full text-left" aria-expanded={selectedMode === "transfer"}>
             <div className="flex items-start justify-between gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-700 ring-1 ring-slate-200">
+              <span className="grid h-10 w-10 place-items-center rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
                 <PiPhoneCallBold size={20} />
               </span>
               <span className={["inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em]", selectedMode === "transfer" ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200" : "bg-slate-100 text-slate-500 ring-1 ring-slate-200"].join(" ")}>
@@ -120,21 +120,21 @@ export function WelcomeScreen({
                   <button
                     type="button"
                     onClick={onStartTransfer}
-                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
+                    className="rounded-lg bg-slate-50 px-4 py-3 text-left border border-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="text-sm font-semibold text-slate-900">Android Phone Transfer</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenIosFlow("clone")}
-                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
+                    className="rounded-lg bg-slate-50 px-4 py-3 text-left border border-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="text-sm font-semibold text-slate-900">iOS to iOS Clone</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenIosFlow("backup_restore")}
-                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
+                    className="rounded-lg bg-slate-50 px-4 py-3 text-left border border-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="text-sm font-semibold text-slate-900">iOS Backup & Restore</div>
                   </button>
@@ -144,10 +144,10 @@ export function WelcomeScreen({
           </AnimatePresence>
         </div>
 
-        <div className={["rounded-[22px] bg-white p-5 ring-1 transition", selectedMode === "diagnostics" ? "ring-blue-400 shadow-sm" : "ring-slate-300 hover:ring-slate-400"].join(" ")}>
+        <div className={["rounded-2xl bg-white p-5 border transition", selectedMode === "diagnostics" ? "border-blue-400 bg-blue-50/40" : "border-slate-200 hover:border-slate-300"].join(" ")}>
           <button type="button" onClick={onChooseDiagnostics} className="w-full text-left" aria-expanded={selectedMode === "diagnostics"}>
             <div className="flex items-start justify-between gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-700 ring-1 ring-slate-200">
+              <span className="grid h-10 w-10 place-items-center rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
                 <PiHeartbeatBold size={20} />
               </span>
               <span className={["inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em]", selectedMode === "diagnostics" ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200" : "bg-slate-100 text-slate-500 ring-1 ring-slate-200"].join(" ")}>
@@ -172,7 +172,7 @@ export function WelcomeScreen({
                   <button
                     type="button"
                     onClick={() => onChooseDiagnosticsTrack("battery")}
-                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
+                    className="rounded-lg bg-slate-50 px-4 py-3 text-left border border-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-slate-900">Battery Drain Test</span>
@@ -182,7 +182,7 @@ export function WelcomeScreen({
                   <button
                     type="button"
                     onClick={() => onChooseDiagnosticsTrack("health")}
-                    className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
+                    className="rounded-lg bg-slate-50 px-4 py-3 text-left border border-slate-200 transition hover:bg-slate-100"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-slate-900">Charging Check</span>
@@ -199,7 +199,7 @@ export function WelcomeScreen({
                     <button
                       type="button"
                       onClick={() => onOpenIosFlow("readiness")}
-                      className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
+                      className="rounded-lg bg-slate-50 px-4 py-3 text-left border border-slate-200 transition hover:bg-slate-100"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-semibold text-slate-900">iOS Readiness</span>
@@ -209,7 +209,7 @@ export function WelcomeScreen({
                     <button
                       type="button"
                       onClick={() => onOpenIosFlow("firmware")}
-                      className="rounded-xl bg-slate-50 px-4 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-100"
+                      className="rounded-lg bg-slate-50 px-4 py-3 text-left border border-slate-200 transition hover:bg-slate-100"
                     >
                       <div className="text-sm font-semibold text-slate-900">iOS Update & Repair</div>
                     </button>
@@ -234,6 +234,8 @@ export function IosToolsPage({
   iosActionMsg,
   iosOperationProgress,
   iosRestoreConfirmState,
+  iosBackupEncryptedDefault,
+  onRefreshIos,
   onCancelRestoreConfirm,
   onConfirmRestoreIosDevice,
   onPairIosDevice,
@@ -241,6 +243,7 @@ export function IosToolsPage({
   onRestoreFromBackupIosDevice,
   onUpdateIosDevice,
   onRestoreIosDevice,
+  onCloneIosDevices,
   onBack
 }: {
   initialFlow?: "pick" | "clone" | "backup_restore" | "firmware" | "readiness";
@@ -263,16 +266,19 @@ export function IosToolsPage({
     preflight: IosFirmwarePreflight;
     artifact: IosFirmwareArtifact | null;
   } | null;
+  iosBackupEncryptedDefault: boolean;
+  onRefreshIos: () => void;
   onCancelRestoreConfirm: () => void;
   onConfirmRestoreIosDevice: () => void;
   onPairIosDevice: (udid: string) => void;
-  onBackupIosDevice: (udid: string) => void;
-  onRestoreFromBackupIosDevice: (udid: string) => void;
+  onBackupIosDevice: (udid: string, passphrase: string | undefined, encrypted: boolean) => void;
+  onRestoreFromBackupIosDevice: (udid: string, passphrase: string | undefined) => void;
   onUpdateIosDevice: (udid: string) => void;
   onRestoreIosDevice: (udid: string) => void;
+  onCloneIosDevices: (sourceUdid: string, targetUdid: string, passphrase: string | undefined) => void;
   onBack: () => void;
 }) {
-  type IosTask = "overview" | "wipe_restore" | "update" | "backup" | "restore_backup" | "readiness";
+  type IosTask = "clone" | "overview" | "wipe_restore" | "update" | "backup" | "restore_backup" | "readiness";
   const iosDevices = iosScanData?.devices ?? [];
   const iosReadyCount = iosDevices.filter((d) => d.state === "ready").length;
   const readyDevices = iosDevices.filter((d) => d.state === "ready");
@@ -281,16 +287,12 @@ export function IosToolsPage({
   const wipeEligibleDevices = iosDevices.filter((d) => d.mode === "normal" || d.mode === "recovery" || d.mode === "dfu");
   const mapInitialFlowToTask = (flow?: "pick" | "clone" | "backup_restore" | "firmware" | "readiness"): IosTask => {
     switch (flow) {
-      case "firmware":
-        return "wipe_restore";
-      case "backup_restore":
-        return "backup";
-      case "readiness":
-        return "readiness";
-      case "clone":
+      case "clone": return "clone";
+      case "firmware": return "wipe_restore";
+      case "backup_restore": return "backup";
+      case "readiness": return "readiness";
       case "pick":
-      default:
-        return "overview";
+      default: return "overview";
     }
   };
   const [activeTask, setActiveTask] = useState<IosTask>(() => mapInitialFlowToTask(initialFlow));
@@ -314,35 +316,13 @@ export function IosToolsPage({
 
   useEffect(() => {
     if (!iosOperationProgress) return;
-    if (iosOperationProgress.status === "running") {
-      if (
-        iosOperationProgress.operation === "Restore (Wipe)" ||
-        iosOperationProgress.operation === "Quick Preflight" ||
-        iosOperationProgress.operation === "Firmware Preparation"
-      ) {
-        setActiveTask("wipe_restore");
-      } else if (iosOperationProgress.operation === "Update iOS") {
-        setActiveTask("update");
-      } else if (iosOperationProgress.operation === "Backup to Disk") {
-        setActiveTask("backup");
-      } else if (iosOperationProgress.operation === "Restore from Backup") {
-        setActiveTask("restore_backup");
-      }
-      return;
-    }
-    if (
-      iosOperationProgress.operation === "Restore (Wipe)" ||
-      iosOperationProgress.operation === "Quick Preflight" ||
-      iosOperationProgress.operation === "Firmware Preparation"
-    ) {
-      setActiveTask("wipe_restore");
-    } else if (iosOperationProgress.operation === "Update iOS") {
-      setActiveTask("update");
-    } else if (iosOperationProgress.operation === "Backup to Disk") {
-      setActiveTask("backup");
-    } else if (iosOperationProgress.operation === "Restore from Backup") {
-      setActiveTask("restore_backup");
-    }
+    const op = iosOperationProgress.operation;
+    const isWipe = op === "Restore (Wipe)" || op === "Quick Preflight" || op === "Firmware Preparation";
+    if (isWipe) setActiveTask("wipe_restore");
+    else if (op === "Update iOS") setActiveTask("update");
+    else if (op === "Backup to Disk") setActiveTask("backup");
+    else if (op === "Restore from Backup") setActiveTask("restore_backup");
+    else if (op === "Clone iOS→iOS") setActiveTask("clone");
   }, [iosOperationProgress]);
 
   const opStages = iosOperationProgress?.stages ?? [];
@@ -358,6 +338,11 @@ export function IosToolsPage({
   const iosBusy = iosOperationProgress?.status === "running";
   const selectedDevice = iosDevices.find((device) => device.udid === selectedDeviceId) ?? null;
   const activeTaskMeta: Record<IosTask, { label: string; eyebrow: string; description: string }> = {
+    clone: {
+      label: "Clone iPhone",
+      eyebrow: "iOS → iOS guided clone",
+      description: "Backup the source, optionally update the target, then restore. Runs as a single guided operation."
+    },
     overview: {
       label: "Overview",
       eyebrow: "iOS workspace",
@@ -405,19 +390,24 @@ export function IosToolsPage({
   const showProgressCard = !!iosOperationProgress;
   const [restoreAcknowledged, setRestoreAcknowledged] = useState(false);
   const [restoreConfirmationText, setRestoreConfirmationText] = useState("");
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [restorePassphrase, setRestorePassphrase] = useState("");
+  const [cloneSourceId, setCloneSourceId] = useState("");
+  const [cloneTargetId, setCloneTargetId] = useState("");
+  const [clonePassphrase, setClonePassphrase] = useState("");
   const confirmationToken = iosRestoreConfirmState ? buildIosWipeConfirmationToken(iosRestoreConfirmState.udid) : "ERASE";
   const restoreConfirmReady =
     !!iosRestoreConfirmState &&
     restoreAcknowledged &&
     validateIosWipeConfirmation(iosRestoreConfirmState.udid, restoreConfirmationText);
-  const workspaceCard = "rounded-[24px] border border-slate-200 bg-white shadow-sm";
+  const workspaceCard = "rounded-2xl border border-slate-200 bg-white";
   const railButton = (task: IosTask, dangerous = false) =>
     [
       "w-full rounded-2xl border px-4 py-3 text-left transition",
       activeTask === task
         ? dangerous
-          ? "border-rose-300 bg-rose-50 text-rose-950"
-          : "border-slate-900 bg-slate-900 text-white"
+          ? "border-rose-300 bg-rose-50 text-rose-800"
+          : "border-blue-200 bg-blue-50 text-blue-700"
         : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
     ].join(" ");
   const summaryTone =
@@ -478,7 +468,7 @@ export function IosToolsPage({
     ) : (
       <div className="space-y-3">
         {iosDevices.map((device) => (
-          <div key={device.udid} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+          <div key={device.udid} className="rounded-2xl border border-slate-200 bg-white px-4 py-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="text-sm font-semibold text-slate-900">{device.name ?? "iPhone/iPad"}</div>
@@ -598,7 +588,7 @@ export function IosToolsPage({
           </div>
         ) : null}
         {iosRestoreConfirmState ? (
-          <div className="rounded-[24px] border border-rose-200 bg-rose-50/70 p-6 shadow-sm">
+          <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-rose-700">Awaiting confirmation</div>
@@ -707,12 +697,30 @@ export function IosToolsPage({
           <div className="mt-5">{renderSelectedDeviceSummary(selectedActionDevice, "Select a ready iPhone to create a disk backup.")}</div>
         </div>
         <div className={workspaceCard + " p-6"}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold text-slate-900">Backup to disk</div>
-              <div className="mt-1 text-sm text-slate-600">Prompts for a destination folder and uses the current encrypted-backup preference.</div>
+          <div className="text-sm font-semibold text-slate-900">Backup to disk</div>
+          {iosBackupEncryptedDefault ? (
+            <div className="mt-4">
+              <label className="block text-sm font-semibold text-slate-900">Backup passphrase</label>
+              <input
+                type="password"
+                value={backupPassphrase}
+                onChange={(e) => setBackupPassphrase(e.target.value)}
+                placeholder="Minimum 8 characters"
+                className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-cyan-400"
+              />
+              <div className="mt-1 text-xs text-slate-500">Required for encrypted backup. Store it safely — you'll need it to restore.</div>
             </div>
-            <Button variant="primary" disabled={!selectedActionDevice || selectedActionDevice.mode !== "normal" || iosBusy} onClick={() => selectedActionDevice && onBackupIosDevice(selectedActionDevice.udid)}>
+          ) : (
+            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              Encrypted backup is off. This backup may be incomplete for restore/migration purposes. Enable "Encrypt iOS Backup by Default" in Settings → iOS.
+            </div>
+          )}
+          <div className="mt-5 flex justify-end">
+            <Button
+              variant="primary"
+              disabled={!selectedActionDevice || selectedActionDevice.mode !== "normal" || iosBusy || (iosBackupEncryptedDefault && backupPassphrase.trim().length < 8)}
+              onClick={() => selectedActionDevice && onBackupIosDevice(selectedActionDevice.udid, iosBackupEncryptedDefault ? backupPassphrase.trim() : undefined, iosBackupEncryptedDefault)}
+            >
               Create Backup
             </Button>
           </div>
@@ -728,13 +736,118 @@ export function IosToolsPage({
           <div className="mt-5">{renderSelectedDeviceSummary(selectedActionDevice, "Select the target iPhone for backup restore.")}</div>
         </div>
         <div className={workspaceCard + " p-6"}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold text-slate-900">Restore from backup folder</div>
-              <div className="mt-1 text-sm text-slate-600">Prompts for the backup folder and passphrase, if the archive is encrypted.</div>
-            </div>
-            <Button variant="primary" disabled={!selectedActionDevice || selectedActionDevice.mode !== "normal" || iosBusy} onClick={() => selectedActionDevice && onRestoreFromBackupIosDevice(selectedActionDevice.udid)}>
+          <div className="text-sm font-semibold text-slate-900">Restore from backup folder</div>
+          <div className="mt-4">
+            <label className="block text-sm font-semibold text-slate-900">Backup passphrase</label>
+            <input
+              type="password"
+              value={restorePassphrase}
+              onChange={(e) => setRestorePassphrase(e.target.value)}
+              placeholder="Leave blank if backup is not encrypted"
+              className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-cyan-400"
+            />
+          </div>
+          <div className="mt-5 flex justify-end">
+            <Button
+              variant="primary"
+              disabled={!selectedActionDevice || selectedActionDevice.mode !== "normal" || iosBusy}
+              onClick={() => selectedActionDevice && onRestoreFromBackupIosDevice(selectedActionDevice.udid, restorePassphrase.trim() || undefined)}
+            >
               Restore Backup
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  } else if (activeTask === "clone") {
+    const effectiveSourceId = cloneSourceId || normalReadyDevices[0]?.udid || "";
+    const effectiveTargetId = cloneTargetId;
+    const cloneSourceDevice = iosDevices.find((d) => d.udid === effectiveSourceId) ?? null;
+    const cloneTargetDevice = iosDevices.find((d) => d.udid === effectiveTargetId) ?? null;
+    const cloneReady = !!effectiveSourceId && !!effectiveTargetId && effectiveSourceId !== effectiveTargetId && !iosBusy;
+    mainPane = (
+      <div className="space-y-6">
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Source device (backup from)</div>
+          <div className="mt-3">
+            {normalReadyDevices.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {normalReadyDevices.map((device) => (
+                  <button
+                    key={device.udid}
+                    type="button"
+                    onClick={() => setCloneSourceId(device.udid)}
+                    className={[
+                      "rounded-full border px-3 py-2 text-sm font-semibold transition",
+                      effectiveSourceId === device.udid
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                    ].join(" ")}
+                  >
+                    {device.name ?? device.product_type ?? device.udid}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-sm text-slate-600">Connect a ready normal-mode iPhone as the source.</div>
+            )}
+          </div>
+          {cloneSourceDevice ? (
+            <div className="mt-5">{renderSelectedDeviceSummary(cloneSourceDevice, "Source device")}</div>
+          ) : null}
+        </div>
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Target device (restore to)</div>
+          <div className="mt-1 text-xs text-slate-500">Can be in normal, recovery, or DFU mode. Will be updated if firmware is older than source.</div>
+          <div className="mt-3">
+            {iosDevices.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {iosDevices.map((device) => (
+                  <button
+                    key={device.udid}
+                    type="button"
+                    onClick={() => setCloneTargetId(device.udid)}
+                    className={[
+                      "rounded-full border px-3 py-2 text-sm font-semibold transition",
+                      effectiveTargetId === device.udid
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                    ].join(" ")}
+                  >
+                    {device.name ?? device.product_type ?? device.udid}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-sm text-slate-600">Connect the target iPhone to receive the clone.</div>
+            )}
+          </div>
+          {cloneTargetDevice ? (
+            <div className="mt-5">{renderSelectedDeviceSummary(cloneTargetDevice, "Target device")}</div>
+          ) : null}
+          {effectiveSourceId && effectiveTargetId && effectiveSourceId === effectiveTargetId ? (
+            <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">Source and target are the same device. Choose a different target.</div>
+          ) : null}
+        </div>
+        <div className={workspaceCard + " p-6"}>
+          <div className="text-sm font-semibold text-slate-900">Backup passphrase</div>
+          <div className="mt-4">
+            <input
+              type="password"
+              value={clonePassphrase}
+              onChange={(e) => setClonePassphrase(e.target.value)}
+              placeholder="Recommended — used for both backup and restore"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-cyan-400"
+            />
+            <div className="mt-1 text-xs text-slate-500">Leave blank for an unencrypted backup. Same passphrase used for backup and restore.</div>
+          </div>
+          <div className="mt-5 flex justify-end">
+            <Button
+              variant="primary"
+              disabled={!cloneReady}
+              onClick={() => { if (effectiveSourceId && effectiveTargetId) onCloneIosDevices(effectiveSourceId, effectiveTargetId, clonePassphrase.trim() || undefined); }}
+            >
+              Start Clone
             </Button>
           </div>
         </div>
@@ -752,7 +865,7 @@ export function IosToolsPage({
     );
   }
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-4" style={{ fontFamily: "IBM Plex Sans, Inter, -apple-system, BlinkMacSystemFont, sans-serif" }}>
+    <div className="mx-auto w-full max-w-7xl space-y-4">
       <section className={workspaceCard + " overflow-hidden"}>
         <div className="border-b border-slate-200 px-6 py-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -763,6 +876,9 @@ export function IosToolsPage({
             </div>
             <div className="flex items-center gap-2">
               {iosMockEnabled ? <Badge tone="warn" label="Mock mode" /> : null}
+              <Button variant="secondary" onClick={onRefreshIos}>
+                Refresh
+              </Button>
               <Button variant="secondary" onClick={onBack}>
                 Back to Home
               </Button>
@@ -775,6 +891,10 @@ export function IosToolsPage({
               <button type="button" className={railButton("overview")} onClick={() => setActiveTask("overview")}>
                 <div className="text-sm font-semibold">Overview</div>
                 <div className={`mt-1 text-xs ${activeTask === "overview" ? "text-slate-300" : "text-slate-500"}`}>Clone guidance and connected-device summary.</div>
+              </button>
+              <button type="button" className={railButton("clone")} onClick={() => setActiveTask("clone")}>
+                <div className="text-sm font-semibold">Clone iPhone</div>
+                <div className={`mt-1 text-xs ${activeTask === "clone" ? "text-slate-300" : "text-slate-500"}`}>Backup source, update if needed, restore to target.</div>
               </button>
               <button type="button" className={railButton("wipe_restore", true)} onClick={() => setActiveTask("wipe_restore")}>
                 <div className="text-sm font-semibold">Wipe Restore</div>
@@ -807,10 +927,10 @@ export function IosToolsPage({
                 {iosLastScanAt ? `Last scan ${new Date(iosLastScanAt).toLocaleTimeString()}` : "Waiting for first scan…"}
               </div>
               <div className="mt-4 grid gap-2">
-                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                <div className="rounded-lg bg-slate-50 px-3 py-2">
                   <InlineStat label="Visible devices" value={String(iosDevices.length)} />
                 </div>
-                <div className="rounded-xl bg-slate-50 px-3 py-2">
+                <div className="rounded-lg bg-slate-50 px-3 py-2">
                   <InlineStat label="Ready" value={String(iosReadyCount)} />
                 </div>
               </div>
@@ -868,11 +988,11 @@ export function PreflightPanel({ title, slot, requiredFreeGb }: { title: string;
     detail: slot.status === "connected" ? `${free} GB (needs ~${Math.ceil(requiredFreeGb)} GB)` : "n/a"
   });
   return (
-    <div className="rounded-3xl bg-[linear-gradient(170deg,rgba(255,255,255,0.95),rgba(240,249,255,0.78))] p-6 ring-1 ring-slate-300/70">
+    <div className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="text-lg font-bold tracking-tight text-slate-900">{title}</div>
       <div className="mt-4 space-y-2">
         {checks.map((c) => (
-          <div key={c.label} className="flex items-start justify-between gap-3 rounded-2xl bg-slate-50 px-4 py-3 ring-1 ring-slate-300/70">
+          <div key={c.label} className="flex items-start justify-between gap-3 rounded-lg bg-slate-50 px-4 py-3 border border-slate-200">
             <div>
               <div className="text-sm font-semibold text-slate-900">{c.label}</div>
               <div className="mt-1 text-xs text-slate-600">{c.detail}</div>
@@ -887,7 +1007,7 @@ export function PreflightPanel({ title, slot, requiredFreeGb }: { title: string;
 
 export function InstallPanel({ title, pct }: { title: string; pct: number }) {
   return (
-    <div className="rounded-3xl bg-[linear-gradient(170deg,rgba(255,255,255,0.96),rgba(240,249,255,0.8))] p-6 ring-1 ring-slate-300/70">
+    <div className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex items-center justify-between gap-3">
         <div className="text-lg font-bold tracking-tight text-slate-900">{title}</div>
         <Badge tone={pct >= 1 ? "good" : "neutral"} label={pct >= 1 ? "Installed" : "Installing"} />
@@ -909,7 +1029,7 @@ export function PermissionChecklist({ state, dispatch }: { state: WizardState; d
   return (
     <div className="space-y-3">
       {rows.map((r) => (
-        <div key={r.key} className="rounded-2xl bg-white p-6 ring-1 ring-slate-300/70">
+        <div key={r.key} className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <div className="text-sm font-semibold text-slate-900">{r.label}</div>
@@ -946,7 +1066,7 @@ function PermissionDevice({
   const tone = value === "granted" ? "good" : value === "denied" ? "bad" : "neutral";
   const status = value === "granted" ? "Granted" : value === "denied" ? "Needs attention" : "Waiting";
   return (
-    <div className="min-w-[160px] rounded-2xl bg-slate-50 px-4 py-3 ring-1 ring-slate-300/70">
+    <div className="min-w-[160px] rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <div className="text-[11px] font-semibold text-slate-500">{label}</div>
         <Badge tone={tone} label={status} />
@@ -979,7 +1099,7 @@ export function PermissionChecklistSingle({
   return (
     <div className="space-y-3">
       {rows.map((r) => (
-        <div key={r.key} className="rounded-2xl bg-white p-6 ring-1 ring-slate-300/70">
+        <div key={r.key} className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <div className="text-sm font-semibold text-slate-900">{r.label}</div>
@@ -999,15 +1119,15 @@ export function PermissionChecklistSingle({
 
 export function LogPanel({ logs }: { logs: TransferLog[] }) {
   return (
-    <div className="max-h-72 overflow-auto rounded-3xl bg-[linear-gradient(170deg,rgba(248,250,252,0.95),rgba(241,245,249,0.82))] p-5 font-mono text-sm leading-6 ring-1 ring-slate-300/70 shadow-[0_22px_40px_-34px_rgba(15,23,42,0.8)]">
+    <div className="max-h-72 overflow-auto rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-sm leading-6">
       {logs.length === 0 ? (
-        <div className="text-stone-500">No logs yet.</div>
+        <div className="text-slate-500">No logs yet.</div>
       ) : (
         logs.slice(-200).map((l, i) => (
           <div key={i} className="flex gap-3">
-            <span className="w-24 shrink-0 text-stone-500">{new Date(l.ts).toLocaleTimeString()}</span>
-            <span className={l.level === "error" ? "text-rose-700" : l.level === "warn" ? "text-amber-700" : "text-stone-600"}>[{l.level}]</span>
-            <span className="text-stone-700">{l.message}</span>
+            <span className="w-24 shrink-0 text-slate-500">{new Date(l.ts).toLocaleTimeString()}</span>
+            <span className={l.level === "error" ? "text-rose-700" : l.level === "warn" ? "text-amber-700" : "text-slate-600"}>[{l.level}]</span>
+            <span className="text-slate-700">{l.message}</span>
           </div>
         ))
       )}
@@ -1048,24 +1168,24 @@ export function ResultsPanel({
   const outcomeLabel = report.outcome === "success" ? "Success" : report.outcome === "partial" ? "Partial success" : report.outcome === "canceled" ? "Canceled" : "Failed";
   return (
     <div className="space-y-3">
-    <div className="rounded-3xl bg-gradient-to-r from-white via-cyan-50/45 to-emerald-50/55 px-6 py-5 ring-1 ring-cyan-200/70 shadow-[0_24px_50px_-42px_rgba(6,182,212,0.7)]">
+    <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-xl font-extrabold tracking-tight text-stone-900">{outcomeLabel}</div>
-            <div className="mt-1 text-xs text-stone-600">{new Date(report.createdAtIso).toLocaleString()}</div>
+            <div className="text-xl font-extrabold tracking-tight text-slate-900">{outcomeLabel}</div>
+            <div className="mt-1 text-xs text-slate-600">{new Date(report.createdAtIso).toLocaleString()}</div>
           </div>
           <Badge tone={outcomeTone} label={outcomeLabel} />
         </div>
       </div>
       <div className="grid gap-2 xl:grid-cols-2">
         {report.modules.map((m) => (
-          <div key={m.key} className="flex items-start justify-between gap-3 rounded-2xl bg-white/90 px-6 py-5 ring-1 ring-slate-300/65 backdrop-blur-sm">
+          <div key={m.key} className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-4">
             <div>
-              <div className="text-base font-bold tracking-tight text-stone-900">{m.label}</div>
-              <div className="mt-1 text-sm text-stone-600">{m.details}</div>
+              <div className="text-base font-bold tracking-tight text-slate-900">{m.label}</div>
+              <div className="mt-1 text-sm text-slate-600">{m.details}</div>
               {m.counts ? (
-                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-stone-600">
-                  {typeof m.counts.found === "number" ? <span className="rounded-full bg-stone-100 px-2 py-1">Found: {m.counts.found.toLocaleString()}</span> : null}
+                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
+                  {typeof m.counts.found === "number" ? <span className="rounded-full bg-slate-100 px-2 py-1">Found: {m.counts.found.toLocaleString()}</span> : null}
                   {typeof m.counts.transferred === "number" ? (
                     <span className="rounded-full bg-emerald-50 px-2 py-1 text-emerald-700">Transferred: {m.counts.transferred.toLocaleString()}</span>
                   ) : null}
@@ -1085,11 +1205,11 @@ export function ResultsPanel({
         ))}
       </div>
       {report.cloneSetup ? (
-        <div className="rounded-3xl bg-[linear-gradient(170deg,rgba(255,255,255,0.96),rgba(240,249,255,0.76))] p-6 ring-1 ring-slate-300/70 shadow-[0_24px_50px_-40px_rgba(15,23,42,0.7)]">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xl font-extrabold tracking-tight text-stone-900">Clone setup checklist</div>
-              <div className="mt-1 text-sm text-stone-600">Finish these steps on the new phone for a complete handoff.</div>
+              <div className="text-xl font-extrabold tracking-tight text-slate-900">Clone setup checklist</div>
+              <div className="mt-1 text-sm text-slate-600">Finish these steps on the new phone for a complete handoff.</div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" onClick={onToggleCloneAssistIssuesOnly} disabled={cloneAssistBusyKey !== null}>
@@ -1101,7 +1221,7 @@ export function ResultsPanel({
               <Badge tone={report.cloneSetup.scorePct >= 80 ? "good" : report.cloneSetup.scorePct >= 40 ? "warn" : "neutral"} label={`${report.cloneSetup.scorePct}% ready`} />
             </div>
           </div>
-          {cloneAssistMsg ? <div className="mt-3 text-sm text-stone-700">{cloneAssistMsg}</div> : null}
+          {cloneAssistMsg ? <div className="mt-3 text-sm text-slate-700">{cloneAssistMsg}</div> : null}
           <div className="mt-4 grid gap-2">
             {report.cloneSetup.tasks
               .filter((task) => {
@@ -1130,24 +1250,24 @@ export function ResultsPanel({
                         ? "bg-slate-100 text-slate-700 ring-slate-300/70"
                         : probe?.status === "error"
                           ? "bg-rose-100 text-rose-800 ring-rose-300/70"
-                          : "bg-stone-100 text-stone-700 ring-slate-300/70";
+                          : "bg-slate-100 text-slate-700 border border-slate-200";
                 return (
               <div
                 key={t.key}
                 className={[
                   "w-full rounded-2xl px-4 py-3 text-left ring-1 transition",
-                  t.done ? "bg-emerald-50 text-emerald-900 ring-emerald-300/70" : "bg-white text-stone-700 ring-slate-300/70"
+                  t.done ? "bg-emerald-50 text-emerald-900 ring-emerald-300/70" : "bg-white text-slate-700 border border-slate-200"
                 ].join(" ")}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="text-sm font-bold tracking-tight">{t.label}</div>
-                    <div className="mt-1 text-xs text-stone-600">{t.detail}</div>
+                    <div className="mt-1 text-xs text-slate-600">{t.detail}</div>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ring-1 ${probeTone}`}>{probeLabel}</span>
-                      {probe?.checkedAtIso ? <span className="text-[11px] text-stone-500">Last checked {new Date(probe.checkedAtIso).toLocaleTimeString()}</span> : null}
+                      {probe?.checkedAtIso ? <span className="text-[11px] text-slate-500">Last checked {new Date(probe.checkedAtIso).toLocaleTimeString()}</span> : null}
                     </div>
-                    {probe?.detail ? <div className="mt-1 text-xs text-stone-600">{probe.detail}</div> : null}
+                    {probe?.detail ? <div className="mt-1 text-xs text-slate-600">{probe.detail}</div> : null}
                   </div>
                   <div className="flex items-center gap-2">
                     {t.recommended ? <span className="rounded-full bg-cyan-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-cyan-800 ring-1 ring-cyan-300/60">Recommended</span> : null}
@@ -1176,28 +1296,28 @@ export function ResultsPanel({
           ) : null}
         </div>
       ) : null}
-      <div className="rounded-3xl bg-[linear-gradient(170deg,rgba(255,255,255,0.96),rgba(240,249,255,0.76))] p-6 ring-1 ring-slate-300/70 shadow-[0_24px_50px_-40px_rgba(15,23,42,0.7)]">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="text-xl font-extrabold tracking-tight text-stone-900">App migration assistant</div>
-            <div className="mt-1 text-sm text-stone-600">Compare source and target app installs to find missing apps.</div>
+            <div className="text-xl font-extrabold tracking-tight text-slate-900">App migration assistant</div>
+            <div className="mt-1 text-sm text-slate-600">Compare source and target app installs to find missing apps.</div>
           </div>
           <Button variant="secondary" disabled={!canAnalyzeAppMigration || appMigrationBusy} onClick={onAnalyzeAppMigration}>
             {appMigrationBusy ? "Analyzing…" : "Analyze apps"}
           </Button>
         </div>
-        {appMigrationMsg ? <div className="mt-3 text-sm text-stone-700">{appMigrationMsg}</div> : null}
+        {appMigrationMsg ? <div className="mt-3 text-sm text-slate-700">{appMigrationMsg}</div> : null}
         {report.appMigration ? (
           <div className="mt-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-stone-600">
-              <span className="rounded-full bg-stone-100 px-2 py-1 ring-1 ring-slate-300/70">Source apps: {report.appMigration.sourcePackageCount}</span>
-              <span className="rounded-full bg-stone-100 px-2 py-1 ring-1 ring-slate-300/70">Target apps: {report.appMigration.targetPackageCount}</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
+              <span className="rounded-full bg-slate-100 px-2 py-1 ring-1 ring-slate-300/70">Source apps: {report.appMigration.sourcePackageCount}</span>
+              <span className="rounded-full bg-slate-100 px-2 py-1 ring-1 ring-slate-300/70">Target apps: {report.appMigration.targetPackageCount}</span>
               <span className="rounded-full bg-cyan-50 px-2 py-1 text-cyan-800 ring-1 ring-cyan-300/70">Missing: {report.appMigration.missingPackages.length}</span>
             </div>
             {report.appMigration.missingPackages.length > 0 ? (
               <div className="max-h-56 overflow-auto rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-300/70">
-                <div className="text-xs font-semibold uppercase tracking-[0.1em] text-stone-500">Missing package IDs</div>
-                <div className="mt-2 space-y-1 font-mono text-xs text-stone-700">
+                <div className="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">Missing package IDs</div>
+                <div className="mt-2 space-y-1 font-mono text-xs text-slate-700">
                   {report.appMigration.missingPackages.map((p) => (
                     <div key={p}>{p}</div>
                   ))}
@@ -1210,27 +1330,27 @@ export function ResultsPanel({
         ) : null}
       </div>
       {report.cleanup?.enabled ? (
-        <div className="rounded-3xl bg-[linear-gradient(170deg,rgba(255,255,255,0.96),rgba(240,249,255,0.76))] p-6 ring-1 ring-slate-300/70 shadow-[0_24px_50px_-40px_rgba(15,23,42,0.7)]">
-          <div className="text-xl font-extrabold tracking-tight text-stone-900">Cleanup summary</div>
-          <div className="mt-1 text-sm text-stone-600">Post-transfer cleanup actions and outcomes.</div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="text-xl font-extrabold tracking-tight text-slate-900">Cleanup summary</div>
+          <div className="mt-1 text-sm text-slate-600">Post-transfer cleanup actions and outcomes.</div>
           <div className="mt-4 grid gap-2">
             {report.cleanup.actions.map((a) => (
               <div key={a.key} className="rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-300/70">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm font-bold tracking-tight text-stone-900">{a.label}</div>
+                  <div className="text-sm font-bold tracking-tight text-slate-900">{a.label}</div>
                   <Badge tone={!a.attempted ? "neutral" : a.success ? "good" : "bad"} label={!a.attempted ? "Skipped" : a.success ? "Done" : "Issue"} />
                 </div>
-                {a.detail ? <div className="mt-1 text-xs text-stone-600">{a.detail}</div> : null}
+                {a.detail ? <div className="mt-1 text-xs text-slate-600">{a.detail}</div> : null}
               </div>
             ))}
           </div>
         </div>
       ) : null}
       {report.compliance?.enabled ? (
-        <div className="rounded-3xl bg-[linear-gradient(170deg,rgba(255,255,255,0.96),rgba(240,249,255,0.76))] p-6 ring-1 ring-slate-300/70 shadow-[0_24px_50px_-40px_rgba(15,23,42,0.7)]">
-          <div className="text-xl font-extrabold tracking-tight text-stone-900">Compliance summary</div>
-          <div className="mt-1 text-sm text-stone-600">Profile: {report.compliance.profile}</div>
-          <div className="mt-4 grid gap-2 text-sm text-stone-700">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="text-xl font-extrabold tracking-tight text-slate-900">Compliance summary</div>
+          <div className="mt-1 text-sm text-slate-600">Profile: {report.compliance.profile}</div>
+          <div className="mt-4 grid gap-2 text-sm text-slate-700">
             <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-300/70">Redacted log entries: {report.compliance.redactedLogEntries}</div>
             <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-300/70">Redacted module details: {report.compliance.redactedModuleDetails}</div>
             <div className="rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-300/70">
@@ -1240,22 +1360,22 @@ export function ResultsPanel({
         </div>
       ) : null}
       {report.handoff ? (
-        <div className="rounded-3xl bg-[linear-gradient(170deg,rgba(255,255,255,0.96),rgba(240,249,255,0.76))] p-6 ring-1 ring-slate-300/70 shadow-[0_24px_50px_-40px_rgba(15,23,42,0.7)]">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="text-xl font-extrabold tracking-tight text-stone-900">Technician handoff</div>
-              <div className="mt-1 text-sm text-stone-600">Generated checklist for customer sign-off.</div>
+              <div className="text-xl font-extrabold tracking-tight text-slate-900">Technician handoff</div>
+              <div className="mt-1 text-sm text-slate-600">Generated checklist for customer sign-off.</div>
             </div>
             <Badge tone={report.handoff.readinessPct >= 80 ? "good" : report.handoff.readinessPct >= 50 ? "warn" : "neutral"} label={`${report.handoff.readinessPct}% ready`} />
           </div>
-          <div className="mt-4 grid gap-2 text-sm text-stone-700">
+          <div className="mt-4 grid gap-2 text-sm text-slate-700">
             {report.handoff.checklist.map((item) => (
               <div key={item.key} className="rounded-2xl bg-white px-4 py-3 ring-1 ring-slate-300/70">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-stone-900">{item.label}</div>
+                  <div className="font-semibold text-slate-900">{item.label}</div>
                   <Badge tone={item.done ? "good" : "neutral"} label={item.done ? "Done" : "Pending"} />
                 </div>
-                <div className="mt-1 text-xs text-stone-600">{item.detail}</div>
+                <div className="mt-1 text-xs text-slate-600">{item.detail}</div>
               </div>
             ))}
           </div>
@@ -1271,11 +1391,11 @@ export function DevicePanel({ title, subtitle, slot, emptyHint }: { title: strin
   const statusLabel = status === "connected" ? "Connected" : status === "unauthorized" ? "Needs attention" : status === "offline" ? "Not ready" : "Not connected";
   const device = slot.info;
   return (
-    <section className="rounded-[30px] bg-[linear-gradient(165deg,rgba(255,255,255,0.95),rgba(240,249,255,0.8))] p-6 sm:p-8 ring-1 ring-slate-300/65 shadow-[0_28px_60px_-46px_rgba(15,23,42,0.8)] backdrop-blur-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="text-xl font-extrabold tracking-tight text-stone-900">{title}</div>
-          <div className="mt-1 text-sm text-stone-500">{subtitle}</div>
+          <div className="text-xl font-extrabold tracking-tight text-slate-900">{title}</div>
+          <div className="mt-1 text-sm text-slate-500">{subtitle}</div>
         </div>
         <Badge tone={tone} label={statusLabel} />
       </div>
@@ -1287,9 +1407,9 @@ export function DevicePanel({ title, subtitle, slot, emptyHint }: { title: strin
         <div className="min-w-0 flex-1">
           {status === "connected" && device ? (
             <>
-              <div className="text-2xl font-extrabold tracking-tight text-stone-900">{device.name}</div>
-              <div className="mt-1 text-sm text-stone-600">{device.model}</div>
-              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-stone-600">
+              <div className="text-2xl font-extrabold tracking-tight text-slate-900">{device.name}</div>
+              <div className="mt-1 text-sm text-slate-600">{device.model}</div>
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600">
                 <InlineStat label="Android" value={device.androidVersion} />
                 <Dot />
                 <InlineStat label="Battery" value={`${slot.batteryPercent ?? "—"}%`} />
@@ -1299,8 +1419,8 @@ export function DevicePanel({ title, subtitle, slot, emptyHint }: { title: strin
             </>
           ) : (
             <div className="rounded-2xl bg-slate-100 p-5 ring-1 ring-slate-300/70">
-              <div className="text-sm font-semibold text-stone-900">{emptyHint}</div>
-              <div className="mt-2 text-sm text-stone-700">
+              <div className="text-sm font-semibold text-slate-900">{emptyHint}</div>
+              <div className="mt-2 text-sm text-slate-700">
                 {status === "unauthorized"
                   ? "Unlock the phone and approve the prompt."
                   : status === "offline"
@@ -1316,7 +1436,7 @@ export function DevicePanel({ title, subtitle, slot, emptyHint }: { title: strin
 }
 
 export function TipRow({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap gap-x-6 gap-y-2 text-base font-semibold text-stone-600">{children}</div>;
+  return <div className="flex flex-wrap gap-x-6 gap-y-2 text-base font-semibold text-slate-600">{children}</div>;
 }
 
 export function DevicePicker({
@@ -1357,14 +1477,14 @@ export function DevicePicker({
             disabled={disabled}
             onClick={() => onSelect(d.info.id)}
             className={[
-              "w-full overflow-hidden rounded-[18px] bg-white text-left ring-1 transition",
-              selected ? "ring-blue-400 shadow-sm" : "ring-slate-300",
-              disabled ? "opacity-60" : "hover:bg-slate-50 hover:ring-slate-400"
+              "w-full overflow-hidden rounded-2xl bg-white text-left border transition",
+              selected ? "border-blue-500 bg-blue-50/30" : "border-slate-200",
+              disabled ? "opacity-60" : "hover:bg-slate-50 hover:border-slate-300"
             ].join(" ")}
           >
-            <div className="bg-slate-50 px-4 py-4 ring-1 ring-inset ring-slate-200/80">
+            <div className="bg-slate-50 px-4 py-4 border-b border-slate-200">
               <div className="flex items-start justify-between gap-3">
-                <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-stone-500">Phone</div>
+                <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-500">Phone</div>
                 <Badge tone={tone} label={statusLabel} />
               </div>
               <div className="mt-2">
@@ -1377,11 +1497,11 @@ export function DevicePicker({
 
             <div className="px-4 pb-4 pt-3">
               <div className="min-w-0">
-                <div className="truncate text-base font-bold tracking-tight text-stone-900">{d.info.name}</div>
-                <div className="mt-1 truncate text-sm text-stone-600">
+                <div className="truncate text-base font-bold tracking-tight text-slate-900">{d.info.name}</div>
+                <div className="mt-1 truncate text-sm text-slate-600">
                   {d.info.model} • Android {d.info.androidVersion}
                 </div>
-                {d.detail ? <div className="mt-2 text-xs text-stone-500">{d.detail}</div> : null}
+                {d.detail ? <div className="mt-2 text-xs text-slate-500">{d.detail}</div> : null}
               </div>
             </div>
           </button>
@@ -1393,10 +1513,10 @@ export function DevicePicker({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {title ? <div className="text-2xl font-extrabold tracking-tight text-stone-900">{title}</div> : null}
+      {title ? <div className="text-2xl font-extrabold tracking-tight text-slate-900">{title}</div> : null}
       {devices.length === 0 ? (
         <div className="space-y-3">
-          <div className="rounded-[18px] bg-slate-50 px-6 py-5 text-base font-semibold text-stone-700 ring-1 ring-slate-200">{emptyHint}</div>
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-base font-semibold text-slate-700">{emptyHint}</div>
           {extras ? <div className="grid gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-3">{extras}</div> : null}
         </div>
       ) : (

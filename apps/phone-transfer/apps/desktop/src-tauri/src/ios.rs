@@ -1753,29 +1753,24 @@ fn run_idevicerestore(operation: &str, udid: String) -> IosFirmwareResult {
 }
 
 fn run_idevicerestore_restore(udid: String) -> IosFirmwareResult {
-  let prepare = build_restore_preflight(&udid);
-  let preflight = prepare.preflight.clone();
-  let artifact = prepare.artifact.clone();
+  let prepare = build_restore_artifact_prepare(&udid);
   if !prepare.ok {
     return IosFirmwareResult {
       ok: false,
       operation: "restore".to_string(),
-      state: "preflight_failed".to_string(),
-      outcome_code: "preflight_failed".to_string(),
-      detail: prepare.detail.clone(),
+      state: prepare.state.clone(),
+      outcome_code: prepare.state,
+      detail: prepare.detail,
       recovery_guidance: Some(build_ios_restore_guidance("preflight_failed")),
-      last_stage: Some("preflight".to_string()),
-      preflight: Some(preflight),
-      artifact,
-      stages: vec![IosFirmwareStage {
-        stage: "preflight".to_string(),
-        message: "Restore preflight failed.".to_string(),
-      }],
+      last_stage: prepare.stages.last().map(|s| s.stage.clone()).or(Some("preflight".to_string())),
+      preflight: None,
+      artifact: None,
+      stages: prepare.stages,
       raw_output: None,
     };
   }
 
-  let artifact = match artifact {
+  let artifact = match prepare.artifact {
     Some(v) => v,
     None => {
       return IosFirmwareResult {
@@ -1783,15 +1778,12 @@ fn run_idevicerestore_restore(udid: String) -> IosFirmwareResult {
         operation: "restore".to_string(),
         state: "ipsw_resolution_failed".to_string(),
         outcome_code: "ipsw_resolution_failed".to_string(),
-        detail: Some("Restore preflight passed, but no IPSW artifact was attached.".to_string()),
+        detail: Some("Firmware preparation passed but no artifact was produced.".to_string()),
         recovery_guidance: Some(build_ios_restore_guidance("ipsw_resolution_failed")),
-        last_stage: Some("preflight".to_string()),
-        preflight: Some(preflight),
+        last_stage: prepare.stages.last().map(|s| s.stage.clone()),
+        preflight: None,
         artifact: None,
-        stages: vec![IosFirmwareStage {
-          stage: "preflight".to_string(),
-          message: "Restore preflight did not yield a firmware artifact.".to_string(),
-        }],
+        stages: prepare.stages,
         raw_output: None,
       }
     }
@@ -1808,7 +1800,7 @@ fn run_idevicerestore_restore(udid: String) -> IosFirmwareResult {
         detail: Some("Prepared IPSW artifact is missing a local path.".to_string()),
         recovery_guidance: Some(build_ios_restore_guidance("ipsw_resolution_failed")),
         last_stage: Some("preflight".to_string()),
-        preflight: Some(preflight),
+        preflight: None,
         artifact: Some(artifact),
         stages: vec![IosFirmwareStage {
           stage: "preflight".to_string(),
@@ -1849,7 +1841,7 @@ fn run_idevicerestore_restore(udid: String) -> IosFirmwareResult {
         detail: Some(e.clone()),
         recovery_guidance: Some(build_ios_restore_guidance(if e.contains("timed out") { "restore_failed" } else { "error" })),
         last_stage: Some("flashing".to_string()),
-        preflight: Some(preflight),
+        preflight: None,
         artifact: Some(artifact),
         stages: vec![IosFirmwareStage {
           stage: "flashing".to_string(),
@@ -1907,7 +1899,7 @@ fn run_idevicerestore_restore(udid: String) -> IosFirmwareResult {
         "completed"
       })),
       last_stage: stages.last().map(|stage| stage.stage.clone()).or(Some("completed".to_string())),
-      preflight: Some(preflight),
+      preflight: None,
       artifact: Some(artifact),
       stages,
       raw_output: Some(raw_output),
@@ -1933,7 +1925,7 @@ fn run_idevicerestore_restore(udid: String) -> IosFirmwareResult {
     detail: first_non_empty_line(&raw_output),
     recovery_guidance: Some(build_ios_restore_guidance(state)),
     last_stage: stages.last().map(|stage| stage.stage.clone()),
-    preflight: Some(preflight),
+    preflight: None,
     artifact: Some(artifact),
     stages,
     raw_output: Some(raw_output),

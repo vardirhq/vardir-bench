@@ -359,7 +359,8 @@ export default function App() {
     restoreIosDevice,
     backupIosDeviceToDisk,
     restoreIosDeviceFromBackup,
-    confirmRestoreIosDevice
+    confirmRestoreIosDevice,
+    cloneIosDevices
   } = useIosTools({
     isTauri,
     iosMockEnabled,
@@ -669,13 +670,16 @@ export default function App() {
             iosActionMsg={isTauri ? iosActionMsg : null}
             iosOperationProgress={isTauri ? iosOperationProgress : null}
             iosRestoreConfirmState={isTauri ? iosRestoreConfirmState : null}
+            iosBackupEncryptedDefault={iosBackupEncryptedDefault}
+            onRefreshIos={() => void refreshIos()}
             onCancelRestoreConfirm={() => setIosRestoreConfirmState(null)}
             onConfirmRestoreIosDevice={() => void confirmRestoreIosDevice()}
             onPairIosDevice={(udid) => void pairIosDevice(udid)}
-            onBackupIosDevice={(udid) => void backupIosDeviceToDisk(udid)}
-            onRestoreFromBackupIosDevice={(udid) => void restoreIosDeviceFromBackup(udid)}
+            onBackupIosDevice={(udid, passphrase, encrypted) => void backupIosDeviceToDisk(udid, passphrase, encrypted)}
+            onRestoreFromBackupIosDevice={(udid, passphrase) => void restoreIosDeviceFromBackup(udid, passphrase)}
             onUpdateIosDevice={(udid) => void updateIosDevice(udid)}
             onRestoreIosDevice={(udid) => void restoreIosDevice(udid)}
+            onCloneIosDevices={(src, tgt, pw) => void cloneIosDevices(src, tgt, pw)}
             onBack={() => setIosPageOpen(false)}
           />
         ) : (
