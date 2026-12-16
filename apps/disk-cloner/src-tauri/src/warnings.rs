@@ -18,7 +18,7 @@ pub fn build_clone_warnings(source: &DiskDevice, target: &DiskDevice) -> Vec<War
             severity: WarningSeverity::Danger,
             code: "smaller-target",
             message: format!(
-                "Target is smaller than source by {} ({} vs {}). `dd` will likely fail before completion.",
+                "Target is smaller than source by {} ({} vs {}). Choose a larger target.",
                 format_warning_size(shortfall),
                 format_warning_size(target.size_bytes),
                 format_warning_size(source.size_bytes),
@@ -28,11 +28,9 @@ pub fn build_clone_warnings(source: &DiskDevice, target: &DiskDevice) -> Vec<War
 
     if !source.mounted_partitions.is_empty() {
         warnings.push(WarningItem {
-            severity: WarningSeverity::Warning,
+            severity: WarningSeverity::Danger,
             code: "source-mounted",
-            message:
-                "Source has mounted partitions. The clone may capture an inconsistent live state."
-                    .to_owned(),
+            message: "Source has mounted partitions. Unmount before cloning.".to_owned(),
         });
     }
 
@@ -40,8 +38,7 @@ pub fn build_clone_warnings(source: &DiskDevice, target: &DiskDevice) -> Vec<War
         warnings.push(WarningItem {
             severity: WarningSeverity::Danger,
             code: "target-mounted",
-            message: "Target has mounted partitions. Writes may conflict with the running system."
-                .to_owned(),
+            message: "Target has mounted partitions. Unmount before cloning.".to_owned(),
         });
     }
 
@@ -102,6 +99,9 @@ mod tests {
             size_human: "2.0 KiB".to_owned(),
             model: None,
             serial: None,
+            disk_sequence: None,
+            rotational: Some(false),
+            read_only: false,
             removable: false,
             transport: Some("sata".to_owned()),
             mounted_partitions: vec![PartitionInfo {
@@ -117,6 +117,9 @@ mod tests {
             size_human: "1000 B".to_owned(),
             model: Some("USB SSD".to_owned()),
             serial: None,
+            disk_sequence: None,
+            rotational: Some(false),
+            read_only: false,
             removable: true,
             transport: Some("usb".to_owned()),
             mounted_partitions: vec![PartitionInfo {
@@ -143,6 +146,9 @@ mod tests {
             size_human: "57.8 GiB".to_owned(),
             model: Some("USB A".to_owned()),
             serial: Some("SRC".to_owned()),
+            disk_sequence: None,
+            rotational: Some(false),
+            read_only: false,
             removable: true,
             transport: Some("usb".to_owned()),
             mounted_partitions: Vec::new(),
@@ -154,6 +160,9 @@ mod tests {
             size_human: "57.8 GiB".to_owned(),
             model: Some("USB B".to_owned()),
             serial: Some("DST".to_owned()),
+            disk_sequence: None,
+            rotational: Some(false),
+            read_only: false,
             removable: true,
             transport: Some("usb".to_owned()),
             mounted_partitions: Vec::new(),

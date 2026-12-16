@@ -34,7 +34,9 @@ struct LsblkDevice {
     device_type: String,
     rm: Option<bool>,
     tran: Option<String>,
-    mountpoint: Option<String>,
+    mountpoints: Vec<Option<String>>,
+    rota: Option<bool>,
+    ro: Option<bool>,
     fstype: Option<String>,
     #[serde(default)]
     children: Vec<LsblkDevice>,
@@ -63,7 +65,7 @@ pub fn discover_disks() -> Result<Vec<DiskDevice>, DeviceError> {
             "-J",
             "-b",
             "-o",
-            "NAME,PATH,SIZE,MODEL,SERIAL,TYPE,RM,TRAN,MOUNTPOINT,FSTYPE",
+            "NAME,PATH,SIZE,MODEL,SERIAL,TYPE,RM,TRAN,MOUNTPOINTS,FSTYPE,ROTA,RO",
         ])
         .output()
         .map_err(|err| DeviceError::new(format!("Failed to run `lsblk`: {err}")))?;
@@ -91,6 +93,13 @@ pub fn discover_disks() -> Result<Vec<DiskDevice>, DeviceError> {
     Ok(devices)
 }
 
+// Linux 5.15+ assigns a fresh sequence number even when a hotplugged disk reuses a path.
+pub fn disk_sequence(name: &str) -> Option<String> {
+    std::fs::read_to_string(format!("/sys/class/block/{name}/diskseq"))
+        .ok()
+        .map(|s| s.trim().to_owned())
+}
+
 fn normalize_disk(device: LsblkDevice) -> DiskDevice {
     let mounted_partitions = collect_partitions(&device);
     let size_bytes = device.size.unwrap_or(0);
@@ -99,11 +108,14 @@ fn normalize_disk(device: LsblkDevice) -> DiskDevice {
         path: device
             .path
             .unwrap_or_else(|| format!("/dev/{}", device.name)),
+        disk_sequence: disk_sequence(&device.name),
         name: device.name,
         size_bytes,
         size_human: crate::models::format_bytes(size_bytes),
         model: trim_optional(device.model),
         serial: trim_optional(device.serial),
+        rotational: device.rota,
+        read_only: device.ro.unwrap_or(true),
         removable: device.rm.unwrap_or(false),
         transport: trim_optional(device.tran),
         mounted_partitions,
@@ -112,29 +124,28 @@ fn normalize_disk(device: LsblkDevice) -> DiskDevice {
 
 fn collect_partitions(device: &LsblkDevice) -> Vec<PartitionInfo> {
     let mut partitions = Vec::new();
-    collect_partitions_recursive(&device.children, &mut partitions);
+    collect_usage(device, &mut partitions);
     partitions
 }
 
-fn collect_partitions_recursive(children: &[LsblkDevice], out: &mut Vec<PartitionInfo>) {
-    for child in children {
-        if child.device_type == "part" {
-            let mountpoint = trim_optional(child.mountpoint.clone());
-            if mountpoint.is_some() {
-                out.push(PartitionInfo {
-                    path: child
-                        .path
-                        .clone()
-                        .unwrap_or_else(|| format!("/dev/{}", child.name)),
-                    mountpoint,
-                    fstype: trim_optional(child.fstype.clone()),
-                });
-            }
-        }
-
-        if !child.children.is_empty() {
-            collect_partitions_recursive(&child.children, out);
-        }
+// lsblk includes whole-disk mounts, swap, and layered devices (LVM, RAID, dm-crypt).
+fn collect_usage(device: &LsblkDevice, out: &mut Vec<PartitionInfo>) {
+    let mut points: Vec<_> = device.mountpoints.iter().flatten().cloned().collect();
+    if !matches!(device.device_type.as_str(), "disk" | "part") {
+        points.push(format!("Active {}", device.device_type));
+    }
+    for point in points {
+        out.push(PartitionInfo {
+            path: device
+                .path
+                .clone()
+                .unwrap_or_else(|| format!("/dev/{}", device.name)),
+            mountpoint: Some(point),
+            fstype: device.fstype.clone(),
+        });
+    }
+    for child in &device.children {
+        collect_usage(child, out);
     }
 }
 
@@ -160,6 +171,19 @@ fn is_filtered_disk_name(name: &str) -> bool {
 mod tests {
     use super::LsblkOutput;
 
+    #[test]
+    fn finds_whole_disk_and_layered_mounts() {
+        let d=serde_json::from_str(r#"{"name":"sda","type":"disk","mountpoints":["/home"],"children":[{"name":"mapper","type":"crypt","mountpoints":[],"children":[{"name":"root","type":"lvm","mountpoints":["/","[SWAP]"]}]}]}"#).unwrap();
+        let disk = super::normalize_disk(d);
+        for point in ["/home", "/", "[SWAP]", "Active crypt"] {
+            assert!(
+                disk.mounted_partitions
+                    .iter()
+                    .any(|p| p.mountpoint.as_deref() == Some(point))
+            );
+        }
+    }
+
     fn sample() -> &'static str {
         r#"
         {
@@ -173,7 +197,7 @@ mod tests {
               "type": "loop",
               "rm": false,
               "tran": null,
-              "mountpoint": null,
+              "mountpoints": [],
               "fstype": null,
               "children": []
             },
@@ -186,7 +210,7 @@ mod tests {
               "type": "disk",
               "rm": false,
               "tran": "nvme",
-              "mountpoint": null,
+              "mountpoints": [],
               "fstype": null,
               "children": [
                 {
@@ -198,7 +222,7 @@ mod tests {
                   "type": "part",
                   "rm": false,
                   "tran": null,
-                  "mountpoint": "/boot",
+                  "mountpoints": ["/boot"],
                   "fstype": "vfat",
                   "children": []
                 }
@@ -213,7 +237,7 @@ mod tests {
               "type": "disk",
               "rm": true,
               "tran": "usb",
-              "mountpoint": null,
+              "mountpoints": [],
               "fstype": null,
               "children": [
                 {
@@ -225,7 +249,7 @@ mod tests {
                   "type": "part",
                   "rm": true,
                   "tran": null,
-                  "mountpoint": null,
+                  "mountpoints": [],
                   "fstype": "vfat",
                   "children": []
                 }

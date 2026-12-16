@@ -6,10 +6,17 @@ arch=('x86_64')
 url="https://github.com/MadsenDev/minimal-linux-disk-cloner"
 license=('MIT')
 depends=(
+  'coreutils'
+  'util-linux'
   'gtk3'
   'webkit2gtk-4.1'
   'libsoup3'
   'hicolor-icon-theme'
+)
+optdepends=(
+  'smartmontools: disk health diagnostics'
+  'ddrescue: disk recovery'
+  'zenity: browse image paths'
 )
 makedepends=(
   'cargo'
