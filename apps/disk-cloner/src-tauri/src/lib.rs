@@ -2,12 +2,13 @@ mod clone;
 mod device;
 mod fake;
 mod models;
+mod operation;
 mod warnings;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use clone::{build_clone_config, spawn_clone};
+use clone::spawn_clone;
 use device::{discover_disks, ensure_tool_available};
 use fake::{fake_disks, spawn_fake_clone};
 use models::{AppMode, DiskDevice, RuntimeStatus, StartCloneResponse, WarningItem};
@@ -40,7 +41,7 @@ fn get_runtime_status() -> RuntimeStatus {
 
     if !is_root {
         errors.push(
-            "The app is not running as root. Device discovery still works, but cloning will likely fail."
+            "The app is not running as root. Device discovery still works, but real operations require root."
                 .to_owned(),
         );
     }
@@ -78,51 +79,52 @@ fn get_clone_warnings(
 }
 
 #[tauri::command]
-fn start_clone(
+async fn pick_path(save: bool) -> Result<Option<String>, String> {
+    let mut picker = std::process::Command::new("zenity");
+    picker.arg("--file-selection");
+    if save {
+        picker.arg("--save");
+    }
+    let output = picker
+        .output()
+        .map_err(|_| "Install zenity to browse or enter a path manually.")?;
+    if output.status.success() {
+        Ok(Some(
+            String::from_utf8(output.stdout)
+                .map_err(|_| "Invalid path encoding")?
+                .trim_end_matches('\n')
+                .into(),
+        ))
+    } else {
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+fn start_operation(
     app: tauri::AppHandle,
     state: State<'_, CloneRunState>,
-    source_path: String,
-    target_path: String,
-    verify_after_clone: bool,
+    request: operation::Request,
 ) -> Result<StartCloneResponse, String> {
     let mode = resolve_mode();
-    state.cancel_requested.store(false, Ordering::SeqCst);
-    if let Ok(mut active_pid) = state.active_pid.lock() {
-        *active_pid = None;
-    }
-    let mut running = state
-        .running
-        .lock()
-        .map_err(|_| "Failed to lock clone state.".to_owned())?;
+    let mut running = state.running.lock().map_err(|_| "Run lock unavailable")?;
     if *running {
-        return Err("A clone is already running.".to_owned());
-    }
-
-    let devices = devices_for_mode(mode)?;
-    let source = find_device(&devices, &source_path)?;
-    let target = find_device(&devices, &target_path)?;
-    let warnings = build_clone_warnings(source, target);
-    if warnings.iter().any(|warning| warning.code == "same-device") {
-        return Err("Source and target cannot be the same device.".to_owned());
+        return Err("Another operation is running.".into());
     }
     if mode == AppMode::Real && !running_as_root() {
-        return Err("The app must be run as root before cloning can start.".to_owned());
+        return Err("Root privileges are required.".into());
     }
-
-    let config = build_clone_config(
-        &source.path,
-        &target.path,
-        source.size_bytes,
-        verify_after_clone,
-    );
+    let plan = request.plan(&devices_for_mode(mode)?, mode == AppMode::Fake)?;
+    if mode == AppMode::Real {
+        ensure_tool_available(plan.program).map_err(|e| e.message)?;
+    }
+    state.cancel_requested.store(false, Ordering::SeqCst);
     *running = true;
-    drop(running);
-
-    if mode == AppMode::Fake {
-        Ok(spawn_fake_clone(app, config))
+    Ok(if mode == AppMode::Fake {
+        spawn_fake_clone(app, plan.config)
     } else {
-        spawn_clone(app, config).map_err(|err| err.message)
-    }
+        spawn_clone(app, plan)
+    })
 }
 
 #[tauri::command]
@@ -133,7 +135,7 @@ fn stop_clone(state: State<'_, CloneRunState>) -> Result<(), String> {
         .map_err(|_| "Failed to lock clone state.".to_owned())?;
 
     if !is_running {
-        return Err("No clone is currently running.".to_owned());
+        return Err("No operation is currently running.".to_owned());
     }
 
     state.cancel_requested.store(true, Ordering::SeqCst);
@@ -175,7 +177,8 @@ fn save_run_report(report_text: String) -> Result<String, String> {
         .unwrap_or(0);
     let file_path = target_dir.join(format!("mldc-run-report-{timestamp}.txt"));
 
-    std::fs::write(&file_path, report_text)
+    std::fs::File::create_new(&file_path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, report_text.as_bytes()))
         .map_err(|err| format!("Failed to save run report: {err}"))?;
 
     Ok(file_path.display().to_string())
@@ -233,11 +236,25 @@ pub fn run() {
             active_pid: Mutex::new(None),
             cancel_requested: AtomicBool::new(false),
         })
+        .on_window_event(|window, event| {
+            use tauri::Manager;
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if *window
+                    .state::<CloneRunState>()
+                    .running
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_runtime_status,
             list_devices,
             get_clone_warnings,
-            start_clone,
+            pick_path,
+            start_operation,
             stop_clone,
             save_run_report
         ])

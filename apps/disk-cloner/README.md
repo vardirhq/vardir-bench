@@ -1,12 +1,12 @@
 # Minimal Linux Disk Cloner
 
-Minimal Linux Disk Cloner is a Linux-only desktop app for direct disk-to-disk cloning with `dd`.
+Minimal Linux Disk Cloner is a Linux-only desktop app for cloning drives and writing uncompressed disk images with GNU `dd`.
 
 ![Minimal Linux Disk Cloner main view](screenshots/main_view_screenshot.png)
 
 Current version: `0.1.2`
 
-It is intentionally narrow in scope: choose a source drive, choose a target drive, review warnings, clone, optionally verify, and get a readable final result. It is not a backup suite, image manager, or partition editor.
+Clone disk opens by default. Flash, create and restore images from the same screen. Open Advanced only when you need a diagnostic, recovery or cleanup tool.
 
 ## Why this exists
 
@@ -34,36 +34,35 @@ The app focuses on:
 - text run report export after completion
 - fake development mode for UI and workflow testing without root or real disks
 
-## Safety and scope
+## Operations and safety
 
-This is a destructive tool.
+Real runs require root access, GNU coreutils and util-linux with JSON `lsblk` support for `MOUNTPOINTS`, `RO` and `ROTA`. Install Zenity for the optional file picker, or enter an absolute path.
 
-- the target drive is overwritten
-- the app does not try to outsmart `dd`
-- smaller targets are warned about, not silently corrected
-- mounted devices are warned about because the clone may be inconsistent or dangerous
+| Workflow | Input | Output |
+| --- | --- | --- |
+| Clone disk | Idle whole drive | Different drive of equal or greater size |
+| Flash image | Nonempty ISO or IMG | Whole drive |
+| Create image | Idle whole drive | New IMG, RAW or DD file |
+| Restore image | Nonempty IMG, RAW or DD file | Whole drive |
 
-The app currently supports:
+**Writing a drive destroys existing data.** Review the model, serial and size, then type the exact destination path. MLDC rechecks device identity, capacity, active storage layers and mountpoints in Rust. Active swap and drives containing the mounted system are blocked, including for reads. Boot a separate live system to clone an installed OS. Never unplug a selected drive during a run.
 
-- Linux only
-- disk-to-disk cloning only
+Images are raw byte streams. The extension does not guarantee bootability or validate contents. Source image symlinks are rejected. Use a trusted location with enough free space for the entire source. New output files are private and owned by the launching account (normally root). MLDC never replaces existing image files. A stopped or failed run can leave partial output. Optional verification compares the source length byte for byte. Data beyond that length on a larger target remains untouched.
 
-It does not currently support:
+## Advanced
 
-- image files
-- compression
-- partition resizing
-- filesystem-aware copy
-- backup/archive workflows
+| Action | Utility and behavior |
+| --- | --- |
+| Disk health | `smartctl -H -A` from smartmontools. Review the log for attributes and any nonzero exit status. |
+| Readability test | GNU `dd` reads the drive to `/dev/null` until the first error or end of disk. |
+| Read benchmark | GNU `dd` uses direct I/O for the first GiB or the entire drive if smaller. No write test. |
+| Recover data | GNU `ddrescue -n` makes a first pass into a new private folder. Keep `disk.img` and `disk.map` together. Incomplete maps are reported as partial recovery. Further passes require external tools. |
+| Wipe disk | Rotating drives get one zero pass and a mandatory comparison. Nonrotating drives require `blkdiscard --secure`. Unsupported secure discard fails without fallback. Unknown media are blocked. |
+| Remove signatures | `wipefs --all --lock=yes` removes visible whole-drive signatures, including partition tables. Data inside partitions may remain recoverable. |
 
-## Runtime requirements
+Check how the drive reports rotation, especially through USB bridges. A logical overwrite cannot guarantee erasure of remapped blocks. Successful secure discard reflects device status and cannot independently certify physical erasure. Keep the app open until the run finishes.
 
-- Linux
-- `lsblk` available in `PATH`
-- `dd` available in `PATH`
-- root privileges for real cloning and verification
-
-The packaged `mldc` launcher now tries to request elevated privileges through `pkexec` on startup. If the desktop auth prompt is cancelled or `pkexec` is unavailable, the app still opens in normal user mode for device discovery and UI checks, but starting a real clone will fail.
+The packaged `mldc` launcher now tries to request elevated privileges through `pkexec` on startup. If the desktop auth prompt is cancelled or `pkexec` is unavailable, the app still opens in normal user mode for device discovery and UI checks, but starting a real operation will fail.
 
 ## Running the app
 
@@ -105,7 +104,7 @@ Fake mode:
 - does not use `lsblk`
 - does not require root
 - does not invoke `dd`
-- simulates clone progress
+- simulates operation progress using synthetic data and a 1 GiB input for flash and restore
 - simulates optional verification
 
 Use fake mode for:
@@ -122,6 +121,10 @@ Use real mode for:
 - `dd` execution
 - verification against real drives
 - stop behavior against a real subprocess
+
+## Tests
+
+Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` with Rust 1.87+ and the Tauri Linux development dependencies. The transfer smoke test uses GNU `dd` with temporary regular files. No test requires a real drive.
 
 ## Build commands
 
@@ -183,15 +186,3 @@ The backend is built with:
 - Tauri
 - `lsblk` for disk discovery
 - `dd` for cloning
-
-## Status
-
-The app is already usable for the core workflow:
-
-- select source
-- select target
-- clone
-- verify if needed
-- export a run report
-
-The current emphasis is polishing the UI, tightening safety signals, and refining the Linux desktop workflow.

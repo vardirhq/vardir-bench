@@ -1,16 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
-  <title>Minimal Linux Disk Cloner</title>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#16213d"/>
-      <stop offset="100%" stop-color="#284d66"/>
-    </linearGradient>
-  </defs>
-  <rect width="256" height="256" rx="40" fill="url(#bg)"/>
-  <rect x="42" y="56" width="72" height="144" rx="18" fill="#d7e4ea"/>
-  <rect x="142" y="56" width="72" height="144" rx="18" fill="#f3b562"/>
-  <path d="M110 128h36" stroke="#ffffff" stroke-width="16" stroke-linecap="round"/>
-  <path d="M132 104l24 24-24 24" fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="78" cy="168" r="10" fill="#284d66"/>
-  <circle cx="178" cy="168" r="10" fill="#7f4f24"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+ <path fill="#438bff" d="M5 60 50 83 95 60v10q0 4-5 7L55 95q-5 3-10 0L10 77q-5-3-5-7Z"/>
+ <path fill="#40c7c4" d="M5 42 50 65 95 42v10L50 75 5 52Z"/>
+ <path fill="#68f2c0" fill-rule="evenodd" d="M9 24 45 5q5-3 10 0l36 19q8 5 0 10L55 53q-5 3-10 0L9 34q-8-5 0-10ZM23 29l21 11v-7h23v-8H44v-7Z" transform="translate(100 0) scale(-1 1)"/>
 </svg>

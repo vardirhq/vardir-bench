@@ -1,4 +1,13 @@
-import { memo, startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Medium } from "./Medium";
+import {
+  memo,
+  startTransition,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
@@ -11,7 +20,9 @@ import {
   HiCheckCircle,
   HiCheck,
   HiChevronDown,
-  HiCircleStack,
+  HiAdjustmentsHorizontal,
+  HiArrowRight,
+  HiFolderOpen,
   HiCog6Tooth,
   HiDocumentArrowDown,
   HiExclamationTriangle,
@@ -19,7 +30,6 @@ import {
   HiMinus,
   HiOutlineSquare2Stack,
   HiSquare2Stack,
-  HiServerStack,
   HiXMark,
   HiXCircle,
 } from "react-icons/hi2";
@@ -41,6 +51,9 @@ type DiskDevice = {
   size_human: string;
   model: string | null;
   serial: string | null;
+  disk_sequence: string | null;
+  rotational: boolean | null;
+  read_only: boolean;
   removable: boolean;
   transport: string | null;
   mounted_partitions: PartitionInfo[];
@@ -97,7 +110,6 @@ type SettingsTab = "general" | "safety" | "advanced";
 type AppSettings = {
   defaultVerifyAfterClone: boolean;
   backgroundMotionEnabled: boolean;
-  blockUnsafeClones: boolean;
   powerUserMode: boolean;
   expandLiveLogByDefault: boolean;
   expandRunDetailsByDefault: boolean;
@@ -113,7 +125,6 @@ const EMPTY_LOG_LINES: string[] = [];
 const DEFAULT_SETTINGS: AppSettings = {
   defaultVerifyAfterClone: false,
   backgroundMotionEnabled: true,
-  blockUnsafeClones: true,
   powerUserMode: false,
   expandLiveLogByDefault: false,
   expandRunDetailsByDefault: false,
@@ -121,9 +132,50 @@ const DEFAULT_SETTINGS: AppSettings = {
   showWarningDiagnostics: false,
 };
 
+const labels = {
+  clone: "Clone disk",
+  flash: "Flash image",
+  create: "Create image",
+  restore: "Restore image",
+  health: "Disk health",
+  read: "Readability test",
+  benchmark: "Read benchmark",
+  recover: "Recover data",
+  wipe: "Wipe disk",
+  signatures: "Remove signatures",
+};
+type Operation = keyof typeof labels;
+const core: Operation[] = ["clone", "flash", "create", "restore"];
+const advanced: Operation[] = [
+  "health",
+  "read",
+  "benchmark",
+  "recover",
+  "wipe",
+  "signatures",
+];
+const help: Record<Operation, string> = {
+  clone: "Copy an entire drive to another drive of equal or greater capacity.",
+  flash: "Write an ISO or IMG file directly to a drive.",
+  create: "Save a complete, uncompressed copy of a drive to a new file.",
+  restore: "Write a raw disk image back to a drive.",
+  health: "Inspect SMART health and attributes with smartctl.",
+  read: "Read the whole drive and stop at the first error.",
+  benchmark:
+    "Measure sequential read speed over the first GiB using direct I/O.",
+  recover: "Use GNU ddrescue to save disk.img and disk.map in a new folder.",
+  wipe: "Overwrite rotating media with zeros or request secure discard on flash storage.",
+  signatures:
+    "Remove whole-drive signatures and partition table markers with wipefs. File data may remain.",
+};
+
 export default function App() {
+  const [listenersReady, setListenersReady] = useState(false);
+  const [operation, setOperation] = useState<Operation>("clone");
   const [phase, setPhase] = useState<Phase>("setup");
-  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus | null>(
+    null,
+  );
   const [devices, setDevices] = useState<DiskDevice[]>([]);
   const [sourcePath, setSourcePath] = useState("");
   const [targetPath, setTargetPath] = useState("");
@@ -158,11 +210,14 @@ export default function App() {
     () => warnings.filter((warning) => warning.severity === "Danger"),
     [warnings],
   );
-  const blockStartForWarnings = settings.blockUnsafeClones && dangerWarnings.length > 0;
-  const showExactByteValues = settings.powerUserMode || settings.showExactByteValues;
-  const showWarningDiagnostics = settings.powerUserMode || settings.showWarningDiagnostics;
-  const showExpandedLiveLog = settings.powerUserMode || settings.expandLiveLogByDefault;
-  const showExpandedRunDetails = settings.powerUserMode || settings.expandRunDetailsByDefault;
+  const showExactByteValues =
+    settings.powerUserMode || settings.showExactByteValues;
+  const showWarningDiagnostics =
+    settings.powerUserMode || settings.showWarningDiagnostics;
+  const showExpandedLiveLog =
+    settings.powerUserMode || settings.expandLiveLogByDefault;
+  const showExpandedRunDetails =
+    settings.powerUserMode || settings.expandRunDetailsByDefault;
 
   useEffect(() => {
     void refreshState();
@@ -188,13 +243,21 @@ export default function App() {
       return;
     }
 
+    let current = true;
     void invoke<WarningItem[]>("get_clone_warnings", {
       sourcePath,
       targetPath,
     })
-      .then(setWarnings)
-      .catch((error) => setErrorMessage(String(error)));
-  }, [sourcePath, targetPath]);
+      .then((items) => {
+        if (current) setWarnings(items);
+      })
+      .catch((error) => {
+        if (current) setErrorMessage(String(error));
+      });
+    return () => {
+      current = false;
+    };
+  }, [sourcePath, targetPath, devices]);
 
   useEffect(() => {
     const appWindow = getCurrentWindow();
@@ -238,33 +301,51 @@ export default function App() {
     let unlistenProgress: (() => void) | undefined;
     let unlistenFinished: (() => void) | undefined;
 
+    let disposed = false;
     const setupListeners = async () => {
-      unlistenProgress = await listen<CloneProgress>("clone-progress", (event) => {
-        startTransition(() => {
-          setProgress(event.payload);
-          setPhase("progress");
-        });
-      });
+      unlistenProgress = await listen<CloneProgress>(
+        "clone-progress",
+        (event) => {
+          startTransition(() => {
+            setProgress(event.payload);
+            setPhase("progress");
+          });
+        },
+      );
 
-      unlistenFinished = await listen<CloneResult>("clone-finished", (event) => {
-        startTransition(() => {
-          setResult(event.payload);
-          setProgress(null);
-          setStarting(false);
-          setStopping(false);
-          setShowLogs(showExpandedRunDetails);
-          setPhase("result");
-        });
-      });
+      if (disposed) {
+        unlistenProgress();
+        return;
+      }
+      unlistenFinished = await listen<CloneResult>(
+        "clone-finished",
+        (event) => {
+          startTransition(() => {
+            setShowStopModal(false);
+            setResult(event.payload);
+            setProgress(null);
+            setStarting(false);
+            setStopping(false);
+            setShowLogs(
+              showExpandedRunDetails ||
+                !event.payload.success ||
+                operation === "health",
+            );
+            setPhase("result");
+          });
+        },
+      );
+      if (disposed) unlistenFinished();
+      else setListenersReady(true);
     };
-
-    void setupListeners();
-
+    void setupListeners().catch((e) => setErrorMessage(String(e)));
     return () => {
+      disposed = true;
+      setListenersReady(false);
       unlistenProgress?.();
       unlistenFinished?.();
     };
-  }, [showExpandedRunDetails]);
+  }, [showExpandedRunDetails, operation]);
 
   async function refreshState() {
     setRefreshing(true);
@@ -292,70 +373,91 @@ export default function App() {
     }
   }
 
-  async function beginClone() {
-    if (!canClone) {
-      return;
+  const [image, setImage] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const fileIn = operation === "flash" || operation === "restore";
+  const fileOut = operation === "create" || operation === "recover";
+  const single = !fileIn && !fileOut && operation !== "clone";
+  const destructive =
+    fileIn || operation === "clone"
+      ? target
+      : operation === "wipe" || operation === "signatures"
+        ? source
+        : null;
+  const disk = fileIn ? target : source;
+  const blocked =
+    operation === "clone" && source && target && source.path === target.path
+      ? "Choose two different drives."
+      : [source, target].some((d) => d?.mounted_partitions.length)
+        ? "System and mounted drives are protected. Choose an idle drive."
+        : destructive?.read_only
+          ? "The selected drive is read-only."
+          : dangerWarnings[0]?.message;
+  const ready = Boolean(
+    disk &&
+    (operation !== "clone" || target) &&
+    ((!fileIn && !fileOut) || image.startsWith("/")) &&
+    listenersReady &&
+    !blocked &&
+    !starting &&
+    !refreshing &&
+    runtimeStatus?.is_root &&
+    runtimeStatus.has_lsblk,
+  );
+  function choose(next: Operation) {
+    setConfirmation("");
+    setOperation(next);
+    setImage("");
+    setSourcePath("");
+    setTargetPath("");
+    setErrorMessage(null);
+    setWarnings([]);
+  }
+  async function browse() {
+    try {
+      const path = await invoke<string | null>("pick_path", { save: fileOut });
+      if (path) setImage(path);
+    } catch (error) {
+      setErrorMessage(String(error));
     }
-
+  }
+  async function beginRun() {
+    if (!ready) return;
+    setCommandPreview("");
     setStarting(true);
     setErrorMessage(null);
     setResult(null);
-    setShowLogs(showExpandedLiveLog);
     setSavedReportPath(null);
-
+    setShowLogs(showExpandedLiveLog || operation === "recover");
+    setProgress({
+      phase: "clone",
+      bytes_copied: 0,
+      total_bytes: 0,
+      percent: 0,
+      speed_bytes_per_sec: null,
+      elapsed_secs: 0,
+      eta_secs: null,
+      raw_output: [],
+    });
+    setPhase("progress");
     try {
-      const [latestStatus, latestDevices] = await Promise.all([
-        invoke<RuntimeStatus>("get_runtime_status"),
-        invoke<DiskDevice[]>("list_devices"),
-      ]);
-
-      setRuntimeStatus(latestStatus);
-      setDevices(latestDevices);
-
-      const latestSource = latestDevices.find((device) => device.path === sourcePath);
-      const latestTarget = latestDevices.find((device) => device.path === targetPath);
-      if (!latestSource || !latestTarget) {
-        throw new Error(
-          "The selected source or target changed before the clone started. Refresh and choose the devices again.",
-        );
-      }
-
-      const latestWarnings = await invoke<WarningItem[]>("get_clone_warnings", {
-        sourcePath,
-        targetPath,
-      });
-      setWarnings(latestWarnings);
-      if (latestWarnings.some((warning) => warning.code === "same-device")) {
-        throw new Error("Source and target cannot be the same device.");
-      }
-      if (
-        settings.blockUnsafeClones &&
-        latestWarnings.some((warning) => warning.severity === "Danger")
-      ) {
-        throw new Error(
-          "Clone start is blocked because dangerous warnings are present. Disable `Block me from doing stupid stuff` in Settings if you intentionally want to proceed.",
-        );
-      }
-
-      const response = await invoke<StartCloneResponse>("start_clone", {
-        sourcePath,
-        targetPath,
-        verifyAfterClone,
+      const response = await invoke<StartCloneResponse>("start_operation", {
+        request: {
+          operation,
+          disk,
+          target: operation === "clone" ? target : null,
+          image,
+          confirmation,
+          verify: verifyAfterClone,
+        },
       });
       setCommandPreview(response.command_preview);
-      setPhase("progress");
-      setProgress({
-        phase: "clone",
-        bytes_copied: 0,
-        total_bytes: response.total_bytes,
-        percent: 0,
-        speed_bytes_per_sec: null,
-        elapsed_secs: 0,
-        eta_secs: null,
-        raw_output: [],
-      });
+      setProgress((p) => p && { ...p, total_bytes: response.total_bytes });
     } catch (error) {
+      setPhase("setup");
       setStarting(false);
+      setProgress(null);
       setErrorMessage(String(error));
     }
   }
@@ -386,9 +488,10 @@ export default function App() {
       "Minimal Linux Disk Cloner Run Report",
       `Generated: ${new Date().toISOString()}`,
       `Mode: ${runtimeStatus.mode}`,
-      `Source: ${source?.path ?? "Unknown"}`,
-      `Target: ${target?.path ?? "Unknown"}`,
-      `Verification requested: ${verifyAfterClone ? "yes" : "no"}`,
+      `Operation: ${labels[operation]}`,
+      `Source: ${fileIn ? image : source?.path}`,
+      `Target: ${fileOut ? image : (destructive?.path ?? "None")}`,
+      `Verification requested: ${result.verify_requested ? "yes" : "no"}`,
       `Verification completed: ${result.verify_completed ? "yes" : "no"}`,
       `Final phase: ${result.phase}`,
       `Success: ${result.success ? "yes" : "no"}`,
@@ -398,13 +501,19 @@ export default function App() {
       `Command: ${commandPreview || "Unavailable"}`,
       "",
       "Warnings at start:",
-      ...(warnings.length === 0 ? ["None"] : warnings.map((warning) => `- [${warning.severity}] ${warning.message}`)),
+      ...(warnings.length === 0
+        ? ["None"]
+        : warnings.map(
+            (warning) => `- [${warning.severity}] ${warning.message}`,
+          )),
       "",
       "Final message:",
       result.final_message,
       "",
       "Raw output:",
-      ...(result.raw_output.length === 0 ? ["No output captured."] : result.raw_output),
+      ...(result.raw_output.length === 0
+        ? ["No output captured."]
+        : result.raw_output),
     ];
 
     try {
@@ -420,6 +529,8 @@ export default function App() {
   }
 
   function resetFlow() {
+    choose(operation);
+    setCommandPreview("");
     setPhase("setup");
     setProgress(null);
     setResult(null);
@@ -433,32 +544,17 @@ export default function App() {
     void refreshState();
   }
 
-  const canClone =
-    Boolean(source && target) &&
-    sourcePath !== targetPath &&
-    (runtimeStatus?.mode === "fake" || Boolean(runtimeStatus?.is_root)) &&
-    Boolean(runtimeStatus?.has_dd) &&
-    Boolean(runtimeStatus?.has_lsblk) &&
-    !blockStartForWarnings &&
-    !starting;
-
   return (
     <div
       className={clsx(
-        "relative min-h-screen overflow-hidden bg-[#12161d] text-slate-100",
+        "relative min-h-screen overflow-hidden shell text-slate-100",
         !settings.backgroundMotionEnabled && "app-motion-disabled",
       )}
     >
-      <div className="app-background-base pointer-events-none absolute inset-0" />
-      <div className="app-background-orb app-background-orb--warm pointer-events-none absolute inset-0" />
-      <div className="app-background-orb app-background-orb--cool pointer-events-none absolute inset-0" />
-      <div className="app-background-glow pointer-events-none absolute inset-0" />
-      <div className="app-background-grid pointer-events-none absolute inset-0" />
-      <div className="app-background-vignette pointer-events-none absolute inset-0" />
       <div className="relative flex min-h-screen w-full flex-col">
-        <div className="w-full px-3 pt-3 sm:px-4 lg:px-5">
+        <div className="w-full">
           <TitleBar
-            refreshing={refreshing}
+            refreshing={refreshing || phase !== "setup"}
             windowIsFocused={windowIsFocused}
             windowIsMaximized={windowIsMaximized}
             onOpenSettings={() => setShowSettingsModal(true)}
@@ -466,199 +562,349 @@ export default function App() {
           />
         </div>
 
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 pb-8 pt-6 sm:px-6 lg:px-8">
-        <main className="flex flex-1 items-center justify-center py-6">
-          <AnimatePresence mode="wait">
-            {phase === "setup" && (
-              <motion.section
-                key="setup"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-                className="w-full max-w-6xl"
-              >
-                <div className="mx-auto flex min-h-[640px] w-full flex-col">
-                  <StatusStrip runtimeStatus={runtimeStatus} errorMessage={errorMessage} />
-
-                  <div className="mt-16 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)_96px_minmax(0,1fr)]">
-                    <StageCard
-                      icon={<HiCircleStack className="size-7" />}
-                      title="Source"
-                      subtitle="Choose source"
-                      accent="cyan"
-                    >
-                      <DeviceSelect
-                        label="Source disk"
-                        value={sourcePath}
-                        onChange={setSourcePath}
-                        devices={devices}
-                        selectedDevice={source}
-                        showExactByteValues={showExactByteValues}
-                      />
-                      <DeviceSummary
-                        device={source}
-                        emptyLabel="Clone drive"
-                        showExactByteValues={showExactByteValues}
-                        showPowerUserMetadata={settings.powerUserMode}
-                      />
-                    </StageCard>
-
-                    <Connector />
-
-                    <StageCard
-                      icon={<HiServerStack className="size-7" />}
-                      title="Target"
-                      subtitle="Select target"
-                      accent="slate"
-                    >
-                      <DeviceSelect
-                        label="Target disk"
-                        value={targetPath}
-                        onChange={setTargetPath}
-                        devices={devices}
-                        selectedDevice={target}
-                        showExactByteValues={showExactByteValues}
-                      />
-                      <DeviceSummary
-                        device={target}
-                        emptyLabel="Choose target"
-                        showExactByteValues={showExactByteValues}
-                        showPowerUserMetadata={settings.powerUserMode}
-                      />
-                    </StageCard>
-
-                    <Connector />
-
-                    <StageCard
-                      icon={<HiBolt className="size-7" />}
-                      title="Flash"
-                      subtitle="Start clone"
-                      accent="emerald"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void beginClone()}
-                        disabled={!canClone}
+        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 pb-8 pt-2 sm:px-6 lg:px-8">
+          <main className="flex flex-1 items-center justify-center py-6">
+            <AnimatePresence mode="wait">
+              {phase === "setup" && (
+                <motion.section
+                  key="setup"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -12 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                  className="w-full max-w-6xl"
+                >
+                  <div className="workspace">
+                    <nav aria-label="Operation">
+                      {core.map((key) => (
+                        <button
+                          key={key}
+                          aria-pressed={operation === key}
+                          onClick={() => choose(key)}
+                        >
+                          {labels[key]}
+                        </button>
+                      ))}
+                      <label
                         className={clsx(
-                          "mt-3 inline-flex w-full items-center justify-center rounded-full border px-5 py-4 text-base font-semibold transition active:translate-y-px",
-                          canClone
-                            ? "border-orange-200/15 bg-[linear-gradient(180deg,#f59e0b,#ea580c)] text-[#1f232a] shadow-[0_16px_32px_rgba(249,115,22,0.28)] hover:brightness-105"
-                            : "cursor-not-allowed border-white/6 bg-[linear-gradient(180deg,#313742,#272c35)] text-slate-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]",
+                          "advanced",
+                          !core.includes(operation) && "chosen",
                         )}
                       >
-                        {starting ? "Starting…" : "Flash!"}
-                      </button>
-                      <div className="mt-4 min-h-12 text-sm text-slate-300">
-                        <p
-                          className={clsx(
-                            "font-medium",
-                            canClone ? "text-orange-100" : "text-slate-400",
-                          )}
+                        <HiAdjustmentsHorizontal /> Advanced <HiChevronDown />
+                        <select
+                          aria-label="Advanced"
+                          value={core.includes(operation) ? "" : operation}
+                          onChange={(e) => choose(e.target.value as Operation)}
                         >
-                          {source && target
-                            ? `${source.path} → ${target.path}`
-                            : "Pick both disks first"}
-                        </p>
-                        {blockStartForWarnings && (
-                          <p className="mt-2 text-rose-200">
-                            Start blocked by dangerous warnings. Turn off `Block me from doing stupid stuff` in Settings to override.
-                          </p>
-                        )}
-                      </div>
-                      <label className="mt-3 flex items-center justify-center gap-3 text-sm text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={verifyAfterClone}
-                          onChange={(event) => setVerifyAfterClone(event.target.checked)}
-                          className="size-4 rounded border-white/15 bg-[#2d3138] accent-orange-500"
-                        />
-                        Verify after clone
+                          <option value="" disabled>
+                            Advanced tools
+                          </option>
+                          {advanced.map((key) => (
+                            <option value={key} key={key}>
+                              {labels[key]}
+                            </option>
+                          ))}
+                        </select>
                       </label>
-                    </StageCard>
+                    </nav>
+                    <div className="heading">
+                      <div>
+                        <h2>{labels[operation]}</h2>
+                        <p>{help[operation]}</p>
+                      </div>
+                      <button
+                        onClick={() => void refreshState()}
+                        disabled={refreshing}
+                      >
+                        <HiArrowPath
+                          className={refreshing ? "animate-spin" : ""}
+                        />
+                        {devices.length} drives detected
+                      </button>
+                    </div>
+                    <div className="media">
+                      {(single ? [false] : [false, true]).map((output) => {
+                        const isImage = output ? fileOut : fileIn;
+                        const selected = output ? target : source;
+                        const name = single
+                          ? "Drive"
+                          : output
+                            ? "Target"
+                            : "Source";
+                        return (
+                          <section
+                            key={name}
+                            className={output ? "destination" : ""}
+                          >
+                            <h3>
+                              <span>{output ? "02" : "01"}</span>
+                              {name}{" "}
+                              {isImage
+                                ? operation === "recover"
+                                  ? "folder"
+                                  : "image"
+                                : single
+                                  ? ""
+                                  : "drive"}
+                            </h3>
+                            <div className="illustration">
+                              <Medium output={output} image={isImage} />
+                            </div>
+                            {isImage ? (
+                              <div className="path">
+                                <input
+                                  aria-label={name + " path"}
+                                  placeholder={
+                                    operation === "recover"
+                                      ? "/path/new-folder"
+                                      : operation === "flash"
+                                        ? "/path/system.iso"
+                                        : "/path/disk.img"
+                                  }
+                                  value={image}
+                                  onChange={(e) => setImage(e.target.value)}
+                                />
+                                <button
+                                  onClick={() => void browse()}
+                                  aria-label="Browse files"
+                                >
+                                  <HiFolderOpen />
+                                </button>
+                              </div>
+                            ) : (
+                              <DeviceSelect
+                                label={
+                                  "Select " +
+                                  name.toLowerCase() +
+                                  (single ? "" : " drive")
+                                }
+                                value={selected?.path ?? ""}
+                                onChange={
+                                  output ? setTargetPath : setSourcePath
+                                }
+                                devices={devices}
+                                selectedDevice={selected}
+                                showExactByteValues={showExactByteValues}
+                              />
+                            )}
+                            <p className="metadata">
+                              {isImage
+                                ? fileOut
+                                  ? "Choose an unused absolute path"
+                                  : operation === "flash"
+                                    ? "ISO or IMG file"
+                                    : "RAW, IMG or DD file"
+                                : selected
+                                  ? [
+                                      formatAmount(
+                                        selected.size_bytes,
+                                        showExactByteValues,
+                                      ),
+                                      selected.model,
+                                      selected.transport,
+                                      settings.powerUserMode && selected.serial,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")
+                                  : output
+                                    ? "Data on this drive will be overwritten"
+                                    : single
+                                      ? "Select an unmounted drive"
+                                      : "The original drive stays unchanged"}
+                            </p>
+                          </section>
+                        );
+                      })}
+                      {!single && (
+                        <div className="direction">
+                          <HiArrowRight />
+                        </div>
+                      )}
+                    </div>
+                    <div className="actions">
+                      {core.includes(operation) ? (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={verifyAfterClone}
+                            onChange={(e) =>
+                              setVerifyAfterClone(e.target.checked)
+                            }
+                          />
+                          <span>
+                            Verify after writing
+                            <small>
+                              Compare every written byte with the source
+                            </small>
+                          </span>
+                        </label>
+                      ) : (
+                        <p>
+                          {operation === "wipe" && source
+                            ? source.rotational === true
+                              ? "Zero overwrite with comparison"
+                              : source.rotational === false
+                                ? "Secure discard required"
+                                : "Unknown storage type"
+                            : destructive
+                              ? "Requires confirmation"
+                              : "Source drive stays read-only"}
+                        </p>
+                      )}
+                      <button
+                        disabled={!ready}
+                        onClick={() =>
+                          destructive
+                            ? dialog.current?.showModal()
+                            : void beginRun()
+                        }
+                      >
+                        {destructive
+                          ? "Review and continue"
+                          : labels[operation]}{" "}
+                        <HiArrowRight />
+                      </button>
+                    </div>
+                    <div role="alert" className="errors">
+                      {[...(runtimeStatus?.errors ?? []), errorMessage, blocked]
+                        .filter(Boolean)
+                        .map((m) => (
+                          <p key={m}>{m}</p>
+                        ))}
+                    </div>
+                    {!!warnings.length && (
+                      <WarningsPanel
+                        warnings={warnings}
+                        source={source}
+                        target={target}
+                        showDiagnostics={showWarningDiagnostics}
+                      />
+                    )}
+                    <dialog ref={dialog} onClose={() => setConfirmation("")}>
+                      <h2>Confirm {labels[operation].toLowerCase()}</h2>
+                      <p>
+                        {operation === "signatures"
+                          ? "Removing signatures can make filesystems inaccessible."
+                          : "This will permanently destroy data on the selected drive."}
+                      </p>
+                      <strong>
+                        {destructive?.path} · {destructive?.model} ·{" "}
+                        {destructive?.size_human} · {destructive?.serial}
+                      </strong>
+                      {!single && (
+                        <p>Source · {fileIn ? image : source?.path}</p>
+                      )}
+                      <label>
+                        Type <b>{destructive?.path}</b> to confirm
+                        <input
+                          autoComplete="off"
+                          value={confirmation}
+                          onChange={(e) => setConfirmation(e.target.value)}
+                        />
+                      </label>
+                      <div>
+                        <button onClick={() => dialog.current?.close()}>
+                          Cancel
+                        </button>
+                        <button
+                          disabled={
+                            !ready || confirmation !== destructive?.path
+                          }
+                          onClick={() => {
+                            dialog.current?.close();
+                            void beginRun();
+                          }}
+                        >
+                          {labels[operation]}
+                        </button>
+                      </div>
+                    </dialog>
                   </div>
+                </motion.section>
+              )}
 
-                  <div className="mt-10 min-h-[140px]">
-                    <WarningsPanel
-                      warnings={warnings}
-                      source={source}
-                      target={target}
-                      showDiagnostics={showWarningDiagnostics}
-                    />
-                  </div>
-                </div>
-              </motion.section>
-            )}
+              {phase === "progress" && progress && (
+                <ProgressScreen
+                  operation={operation}
+                  progress={progress}
+                  commandPreview={commandPreview}
+                  showLogs={showLogs}
+                  stopping={stopping}
+                  powerUserMode={settings.powerUserMode}
+                  showExactByteValues={showExactByteValues}
+                  onToggleLogs={() => setShowLogs((value) => !value)}
+                  onRequestStop={() => setShowStopModal(true)}
+                />
+              )}
 
-            {phase === "progress" && progress && (
-              <ProgressScreen
-                progress={progress}
-                commandPreview={commandPreview}
-                showLogs={showLogs}
-                stopping={stopping}
-                powerUserMode={settings.powerUserMode}
-                showExactByteValues={showExactByteValues}
-                onToggleLogs={() => setShowLogs((value) => !value)}
-                onRequestStop={() => setShowStopModal(true)}
+              {phase === "result" && result && (
+                <ResultScreen
+                  operation={operation}
+                  result={result}
+                  commandPreview={commandPreview}
+                  showLogs={showLogs}
+                  savingReport={savingReport}
+                  savedReportPath={savedReportPath}
+                  powerUserMode={settings.powerUserMode}
+                  showExactByteValues={showExactByteValues}
+                  onToggleLogs={() => setShowLogs((value) => !value)}
+                  onSaveReport={() => void saveRunReport()}
+                  onReset={resetFlow}
+                />
+              )}
+            </AnimatePresence>
+          </main>
+          <footer>
+            <span>
+              {runtimeStatus?.mode === "fake"
+                ? "Simulation · No disk writes"
+                : runtimeStatus?.is_root
+                  ? "Root access"
+                  : "Discovery only"}
+            </span>
+            <span>MLDC v{appVersion}</span>
+          </footer>
+
+          <AnimatePresence>
+            {showSettingsModal && (
+              <SettingsModal
+                appVersion={appVersion}
+                runtimeStatus={runtimeStatus}
+                settings={settings}
+                onClose={() => setShowSettingsModal(false)}
+                onSettingsChange={(nextSettings) => {
+                  setSettings(nextSettings);
+                  setVerifyAfterClone((current) =>
+                    current === settings.defaultVerifyAfterClone
+                      ? nextSettings.defaultVerifyAfterClone
+                      : current,
+                  );
+                  if (typeof window !== "undefined") {
+                    window.localStorage.setItem(
+                      SETTINGS_STORAGE_KEY,
+                      JSON.stringify(nextSettings),
+                    );
+                  }
+                }}
               />
             )}
-
-            {phase === "result" && result && (
-              <ResultScreen
-                result={result}
-                commandPreview={commandPreview}
-                showLogs={showLogs}
-                savingReport={savingReport}
-                savedReportPath={savedReportPath}
-                powerUserMode={settings.powerUserMode}
-                showExactByteValues={showExactByteValues}
-                onToggleLogs={() => setShowLogs((value) => !value)}
-                onSaveReport={() => void saveRunReport()}
-                onReset={resetFlow}
+            {showStopModal && (
+              <ConfirmModal
+                title="Stop current run?"
+                message="The current operation will stop. Any output may be incomplete."
+                confirmLabel={stopping ? "Stopping…" : "Stop run"}
+                cancelLabel="Keep running"
+                onConfirm={() => void stopClone()}
+                onCancel={() => {
+                  if (!stopping) {
+                    setShowStopModal(false);
+                  }
+                }}
+                disabled={stopping}
               />
             )}
           </AnimatePresence>
-        </main>
-
-        <AnimatePresence>
-          {showSettingsModal && (
-            <SettingsModal
-              appVersion={appVersion}
-              runtimeStatus={runtimeStatus}
-              settings={settings}
-              onClose={() => setShowSettingsModal(false)}
-              onSettingsChange={(nextSettings) => {
-                setSettings(nextSettings);
-                setVerifyAfterClone((current) =>
-                  current === settings.defaultVerifyAfterClone
-                    ? nextSettings.defaultVerifyAfterClone
-                    : current,
-                );
-                if (typeof window !== "undefined") {
-                  window.localStorage.setItem(
-                    SETTINGS_STORAGE_KEY,
-                    JSON.stringify(nextSettings),
-                  );
-                }
-              }}
-            />
-          )}
-          {showStopModal && (
-            <ConfirmModal
-              title="Stop current run?"
-              message="The current clone or verification process will be stopped. The target disk may be left incomplete."
-              confirmLabel={stopping ? "Stopping…" : "Stop run"}
-              cancelLabel="Keep running"
-              onConfirm={() => void stopClone()}
-              onCancel={() => {
-                if (!stopping) {
-                  setShowStopModal(false);
-                }
-              }}
-              disabled={stopping}
-            />
-          )}
-        </AnimatePresence>
         </div>
       </div>
     </div>
@@ -777,55 +1023,27 @@ function TitleBar({
   }
 
   return (
-    <header
-      className={clsx(
-        "titlebar-shell grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-[1.4rem] border border-white/8 px-4 py-3 shadow-[0_14px_34px_rgba(0,0,0,0.22)] backdrop-blur",
-        windowIsFocused
-          ? "bg-[linear-gradient(180deg,rgba(42,47,54,0.86),rgba(34,39,45,0.74))]"
-          : "bg-[linear-gradient(180deg,rgba(36,41,47,0.74),rgba(30,34,40,0.64))] opacity-90",
-      )}
-    >
-      <div className="flex min-w-0 items-center justify-self-start gap-2">
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="inline-flex items-center justify-center rounded-xl border border-white/8 bg-white/6 p-3 text-slate-100 shadow-[0_10px_24px_rgba(0,0,0,0.14)] transition hover:border-orange-300/25 hover:bg-white/10"
-          aria-label="Open settings"
-        >
-          <HiCog6Tooth className="size-5" />
-        </button>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="inline-flex items-center justify-center rounded-xl border border-white/8 bg-white/6 p-3 text-slate-100 shadow-[0_10px_24px_rgba(0,0,0,0.14)] transition hover:border-orange-300/25 hover:bg-white/10 disabled:opacity-60"
-          disabled={refreshing}
-          aria-label="Refresh devices and runtime state"
-        >
-          <HiArrowPath className={clsx("size-5", refreshing && "animate-spin")} />
-        </button>
-      </div>
-
+    <header className={clsx("bar", !windowIsFocused && "opacity-90")}>
       <div
         data-tauri-drag-region
         onDoubleClick={() => void handleDoubleClick()}
-        className="titlebar-drag-strip flex min-w-0 items-center justify-center rounded-xl px-4 py-1"
+        className="brand"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-11 items-center justify-center rounded-2xl border border-white/8 bg-white/6 shadow-[0_10px_24px_rgba(0,0,0,0.2)]">
-            <img src={logoUrl} alt="MLDC" className="size-7" />
-          </div>
-          <div className="min-w-0 text-center">
-            <p className="truncate text-[10px] font-semibold uppercase tracking-[0.28em] text-orange-300/80">
-              Clone and verify physical drives
-            </p>
-            <h1 className="truncate text-xl font-semibold tracking-tight text-white">
-              Minimal Linux Disk Cloner
-            </h1>
-          </div>
-        </div>
+        <img src={logoUrl} alt="" />
+        <strong>MLDC</strong>
+        <span>Minimal Linux Disk Cloner</span>
       </div>
-
-      <div className="flex min-w-0 items-center justify-self-end gap-1.5">
+      <button
+        onClick={onRefresh}
+        disabled={refreshing}
+        aria-label="Refresh devices"
+      >
+        <HiArrowPath />
+      </button>
+      <button onClick={onOpenSettings} aria-label="Settings">
+        <HiCog6Tooth />
+      </button>
+      <div className="flex gap-1 ml-3 pl-3 border-l border-white/10">
         <TitleBarButton
           label="Minimize window"
           onClick={() => void handleMinimize()}
@@ -874,7 +1092,7 @@ function TitleBarButton({
         "inline-flex h-10 w-10 items-center justify-center rounded-xl border text-slate-100 transition",
         tone === "danger"
           ? "border-rose-300/18 bg-rose-400/8 hover:border-rose-300/30 hover:bg-rose-400/16"
-          : "border-white/8 bg-white/6 hover:border-orange-300/20 hover:bg-white/10",
+          : "border-white/8 bg-white/6 hover:border-emerald-300/20 hover:bg-white/10",
       )}
     >
       {children}
@@ -883,6 +1101,7 @@ function TitleBarButton({
 }
 
 const ProgressScreen = memo(function ProgressScreen({
+  operation,
   progress,
   commandPreview,
   showLogs,
@@ -892,6 +1111,7 @@ const ProgressScreen = memo(function ProgressScreen({
   onToggleLogs,
   onRequestStop,
 }: {
+  operation: Operation;
   progress: CloneProgress;
   commandPreview: string;
   showLogs: boolean;
@@ -901,7 +1121,12 @@ const ProgressScreen = memo(function ProgressScreen({
   onToggleLogs: () => void;
   onRequestStop: () => void;
 }) {
-  const deferredLogLines = useDeferredValue(showLogs ? progress.raw_output : EMPTY_LOG_LINES);
+  const waiting =
+    ["signatures", "health"].includes(operation) ||
+    commandPreview.startsWith("blkdiscard");
+  const deferredLogLines = useDeferredValue(
+    showLogs ? progress.raw_output : EMPTY_LOG_LINES,
+  );
 
   return (
     <motion.section
@@ -918,17 +1143,19 @@ const ProgressScreen = memo(function ProgressScreen({
             initial={{ opacity: 0.7 }}
             animate={{ opacity: [0.7, 1, 0.7] }}
             transition={{ duration: 1.6, repeat: Number.POSITIVE_INFINITY }}
-            className="mx-auto flex size-18 items-center justify-center rounded-full border border-orange-300/15 bg-white/6 text-orange-300 shadow-[0_12px_36px_rgba(249,115,22,0.18)]"
+            className="mx-auto flex size-18 items-center justify-center rounded-full border border-emerald-300/15 bg-white/6 text-emerald-300 shadow-[0_12px_36px_rgba(249,115,22,0.18)]"
           >
             <HiBolt className="size-8" />
           </motion.div>
           <h2 className="mt-6 text-4xl font-semibold tracking-tight text-white">
-            {progress.phase === "verify" ? "Verification in progress" : "Cloning in progress"}
+            {progress.phase === "verify"
+              ? "Verification in progress"
+              : labels[operation]}
           </h2>
           <p className="mt-3 text-base text-slate-300">
             {progress.phase === "verify"
               ? "Keep the app open until the verification pass completes."
-              : "Keep the app open until the write completes."}
+              : "Keep the app open until the operation completes."}
           </p>
         </div>
 
@@ -936,23 +1163,35 @@ const ProgressScreen = memo(function ProgressScreen({
           <div className="flex items-end justify-between gap-6">
             <div>
               <p className="text-sm uppercase tracking-[0.24em] text-slate-400">
-                {progress.phase === "verify" ? "Verifying" : "Cloning"}
+                {progress.phase === "verify" ? "Verifying" : labels[operation]}
               </p>
               <p className="mt-2 text-5xl font-semibold text-white">
-                {formatPercent(progress.percent, powerUserMode)}%
+                {waiting
+                  ? "Working…"
+                  : formatPercent(progress.percent, powerUserMode) + "%"}
               </p>
             </div>
-            <div className="text-right text-sm text-slate-400">
-              <p>{formatAmount(progress.bytes_copied, showExactByteValues)} copied</p>
-              <p>{formatAmount(progress.total_bytes, showExactByteValues)} total</p>
-            </div>
+            {!waiting && (
+              <div className="text-right text-sm text-slate-400">
+                <p>
+                  {formatAmount(progress.bytes_copied, showExactByteValues)}{" "}
+                  processed
+                </p>
+                <p>
+                  {formatAmount(progress.total_bytes, showExactByteValues)}{" "}
+                  total
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="mt-6 overflow-hidden rounded-full bg-[#16191f] ring-1 ring-white/5">
             <motion.div
               className="progress-bar-fill relative h-4 rounded-full bg-[linear-gradient(90deg,#fb923c,#f97316,#f59e0b)] shadow-[0_0_18px_rgba(249,115,22,0.32)]"
               initial={{ width: 0 }}
-              animate={{ width: `${Math.max(progress.percent * 100, 2)}%` }}
+              animate={{
+                width: `${waiting ? 100 : Math.max(progress.percent * 100, 2)}%`,
+              }}
               transition={{ duration: 0.35, ease: "easeOut" }}
             >
               <span
@@ -962,7 +1201,7 @@ const ProgressScreen = memo(function ProgressScreen({
             </motion.div>
           </div>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-4">
+          <div hidden={waiting} className="mt-6 grid gap-4 sm:grid-cols-4">
             <StatCard
               label="Speed"
               value={
@@ -985,7 +1224,11 @@ const ProgressScreen = memo(function ProgressScreen({
             />
             <StatCard
               label="Mode"
-              value={progress.phase === "verify" ? "Full compare" : "dd status=progress"}
+              value={
+                progress.phase === "verify"
+                  ? "Full compare"
+                  : commandPreview.split(" ")[0]
+              }
             />
           </div>
         </div>
@@ -1015,6 +1258,7 @@ const ProgressScreen = memo(function ProgressScreen({
 });
 
 const ResultScreen = memo(function ResultScreen({
+  operation,
   result,
   commandPreview,
   showLogs,
@@ -1026,6 +1270,7 @@ const ResultScreen = memo(function ResultScreen({
   onSaveReport,
   onReset,
 }: {
+  operation: Operation;
   result: CloneResult;
   commandPreview: string;
   showLogs: boolean;
@@ -1037,7 +1282,9 @@ const ResultScreen = memo(function ResultScreen({
   onSaveReport: () => void;
   onReset: () => void;
 }) {
-  const deferredLogLines = useDeferredValue(showLogs ? result.raw_output : EMPTY_LOG_LINES);
+  const deferredLogLines = useDeferredValue(
+    showLogs ? result.raw_output : EMPTY_LOG_LINES,
+  );
 
   return (
     <motion.section
@@ -1067,18 +1314,29 @@ const ResultScreen = memo(function ResultScreen({
           <h2 className="mt-6 text-4xl font-semibold tracking-tight text-white">
             {result.success
               ? result.verify_completed
-                ? "Clone verified"
-                : "Clone complete"
+                ? labels[operation] + " verified"
+                : labels[operation] + " complete"
               : result.phase === "verify"
                 ? "Verification failed"
-                : "Clone failed"}
+                : labels[operation] + " failed"}
           </h2>
-          <p className="mt-3 text-base text-slate-300">{result.final_message}</p>
+          <p className="mt-3 text-base text-slate-300">
+            {result.final_message}
+          </p>
+          <p className="mt-3 break-all font-mono text-sm text-slate-400">
+            {commandPreview}
+          </p>
         </div>
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-3">
+        <div
+          hidden={
+            ["signatures", "health"].includes(operation) ||
+            commandPreview.startsWith("blkdiscard")
+          }
+          className="mt-8 grid gap-4 sm:grid-cols-3"
+        >
           <StatCard
-            label="Copied"
+            label="Processed"
             value={formatAmount(result.bytes_copied, showExactByteValues)}
           />
           <StatCard
@@ -1086,7 +1344,9 @@ const ResultScreen = memo(function ResultScreen({
             value={formatDuration(result.elapsed_secs, powerUserMode)}
           />
           <StatCard
-            label={result.phase === "verify" ? "Verify speed" : "Average speed"}
+            label={
+              result.phase === "verify" ? "Overall speed" : "Average speed"
+            }
             value={
               result.average_speed
                 ? `${formatBytes(result.average_speed, powerUserMode ? 2 : 1)}/s`
@@ -1097,10 +1357,21 @@ const ResultScreen = memo(function ResultScreen({
 
         {result.verify_requested && (
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <StatCard label="Verification" value={result.verify_completed ? "Passed" : "Failed"} />
+            <StatCard
+              label="Verification"
+              value={
+                result.verify_completed
+                  ? "Passed"
+                  : result.phase === "verify"
+                    ? "Failed"
+                    : "Not run"
+              }
+            />
             <StatCard
               label="Final phase"
-              value={result.phase === "verify" ? "Verification" : "Cloning"}
+              value={
+                result.phase === "verify" ? "Verification" : labels[operation]
+              }
             />
           </div>
         )}
@@ -1119,7 +1390,7 @@ const ResultScreen = memo(function ResultScreen({
               type="button"
               onClick={onSaveReport}
               disabled={savingReport}
-              className="inline-flex items-center gap-2 rounded-full border border-orange-300/20 bg-orange-400/10 px-6 py-3 text-sm font-semibold text-orange-100 transition hover:bg-orange-400/16 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-400/10 px-6 py-3 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-400/16 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <HiDocumentArrowDown className="size-4" />
               {savingReport ? "Saving…" : "Save report"}
@@ -1127,7 +1398,7 @@ const ResultScreen = memo(function ResultScreen({
             <button
               type="button"
               onClick={onReset}
-              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/8 px-6 py-3 text-sm font-semibold text-white transition hover:border-orange-300/30 hover:bg-white/12"
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/8 px-6 py-3 text-sm font-semibold text-white transition hover:border-emerald-300/30 hover:bg-white/12"
             >
               <HiArrowPath className="size-4" />
               Start over
@@ -1193,7 +1464,7 @@ function SettingsModal({
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-orange-300/80">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-emerald-300/80">
               Preferences
             </p>
             <h3 className="mt-2 text-2xl font-semibold text-white">Settings</h3>
@@ -1235,7 +1506,7 @@ function SettingsModal({
               <>
                 <SettingToggle
                   title="Enable verification by default"
-                  description="Use the Verify after clone option as the default for new runs."
+                  description="Use the Verify after writing option as the default for new runs."
                   checked={settings.defaultVerifyAfterClone}
                   onChange={(value) =>
                     onSettingsChange({
@@ -1245,8 +1516,8 @@ function SettingsModal({
                   }
                 />
                 <SettingToggle
-                  title="Animate background"
-                  description="Keep the ambient background motion enabled."
+                  title="Animate progress"
+                  description="Show a moving highlight on the progress bar."
                   checked={settings.backgroundMotionEnabled}
                   onChange={(value) =>
                     onSettingsChange({
@@ -1260,22 +1531,11 @@ function SettingsModal({
 
             {activeTab === "safety" && (
               <>
-                <SettingToggle
-                  title="Block me from doing stupid stuff"
-                  description="Prevent Flash from starting when the current warning set contains a Danger warning."
-                  checked={settings.blockUnsafeClones}
-                  onChange={(value) =>
-                    onSettingsChange({
-                      ...settings,
-                      blockUnsafeClones: value,
-                    })
-                  }
-                />
-                <div className="rounded-2xl border border-amber-400/15 bg-amber-400/8 px-4 py-4 text-sm text-amber-100">
-                  This guard only blocks on <span className="font-semibold">Danger</span> warnings.
-                  Warnings and Info notices still allow the run to start. Hard backend checks such as
-                  source and target being the same device still cannot be bypassed.
-                </div>
+                <p className="text-slate-300">
+                  The backend blocks mounted, active and system drives,
+                  undersized targets and same-drive copies. Writes to a drive
+                  require its exact path. These checks are always on.
+                </p>
               </>
             )}
 
@@ -1317,7 +1577,9 @@ function SettingsModal({
                 <SettingToggle
                   title="Show exact byte values"
                   description="Display exact byte counts alongside human-readable sizes. Power user mode always enables this."
-                  checked={settings.powerUserMode || settings.showExactByteValues}
+                  checked={
+                    settings.powerUserMode || settings.showExactByteValues
+                  }
                   disabled={settings.powerUserMode}
                   onChange={(value) =>
                     onSettingsChange({
@@ -1329,7 +1591,9 @@ function SettingsModal({
                 <SettingToggle
                   title="Show warning diagnostics"
                   description="Include warning codes, severities, and mounted partition paths in the warnings panel. Power user mode always enables this."
-                  checked={settings.powerUserMode || settings.showWarningDiagnostics}
+                  checked={
+                    settings.powerUserMode || settings.showWarningDiagnostics
+                  }
                   disabled={settings.powerUserMode}
                   onChange={(value) =>
                     onSettingsChange({
@@ -1352,7 +1616,13 @@ function SettingsModal({
             <InfoRow label="Mode" value={runtimeStatus?.mode ?? "unknown"} />
             <InfoRow
               label="Privileges"
-              value={runtimeStatus?.mode === "fake" ? "simulation" : runtimeStatus?.is_root ? "root" : "user"}
+              value={
+                runtimeStatus?.mode === "fake"
+                  ? "simulation"
+                  : runtimeStatus?.is_root
+                    ? "root"
+                    : "user"
+              }
             />
             <InfoRow
               label="Tools"
@@ -1388,7 +1658,7 @@ function SettingsTabButton({
       className={clsx(
         "flex w-full flex-col rounded-2xl border px-4 py-3 text-left transition",
         active
-          ? "border-orange-300/18 bg-orange-400/10 text-white"
+          ? "border-emerald-300/18 bg-emerald-400/10 text-white"
           : "border-white/6 bg-transparent text-slate-300 hover:bg-white/6",
       )}
     >
@@ -1427,7 +1697,7 @@ function SettingToggle({
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-1 size-4 rounded border-white/15 bg-[#2d3138] accent-orange-500 disabled:cursor-not-allowed"
+        className="mt-1 size-4 rounded border-white/15 bg-[#2d3138] accent-emerald-500 disabled:cursor-not-allowed"
       />
     </label>
   );
@@ -1440,115 +1710,6 @@ function InfoRow({ label, value }: { label: string; value: string }) {
         {label}
       </p>
       <p className="mt-2 text-sm font-medium text-slate-200">{value}</p>
-    </div>
-  );
-}
-
-function StatusStrip({
-  runtimeStatus,
-  errorMessage,
-}: {
-  runtimeStatus: RuntimeStatus | null;
-  errorMessage: string | null;
-}) {
-  const messages = [
-    ...(runtimeStatus?.errors ?? []),
-    ...(errorMessage ? [errorMessage] : []),
-  ];
-
-  if (messages.length === 0 && runtimeStatus) {
-    if (runtimeStatus.mode === "fake") {
-      return (
-        <div className="mt-10 flex flex-wrap justify-center gap-3 text-sm">
-          <StatusChip label="Simulation mode" ok />
-          <StatusChip label="No real disks touched" ok />
-        </div>
-      );
-    }
-
-    return (
-      <div className="mt-10 flex flex-wrap justify-center gap-3 text-sm">
-        <StatusChip label={runtimeStatus.is_root ? "Running as root" : "Needs root"} ok={runtimeStatus.is_root} />
-        <StatusChip label="lsblk ready" ok={runtimeStatus.has_lsblk} />
-        <StatusChip label="dd ready" ok={runtimeStatus.has_dd} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="mx-auto mt-10 max-w-3xl rounded-2xl border border-rose-300/12 bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.025))] px-5 py-4 text-sm text-rose-100 shadow-[0_10px_30px_rgba(0,0,0,0.14)]">
-      <div className="flex items-center justify-center gap-2 text-rose-200">
-        <HiExclamationTriangle className="size-5" />
-        <span className="font-semibold">Runtime checks</span>
-      </div>
-      <ul className="mt-3 space-y-2 text-center text-rose-100/90">
-        {messages.map((message) => (
-          <li key={message}>• {message}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function StatusChip({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <div
-      className={clsx(
-        "rounded-full border px-4 py-2 text-sm font-medium",
-        ok
-          ? "border-orange-300/10 bg-[#2d3138] text-slate-100 shadow-[0_8px_24px_rgba(0,0,0,0.14)]"
-          : "border-rose-300/12 bg-[#2d3138] text-rose-200 shadow-[0_8px_24px_rgba(0,0,0,0.14)]",
-      )}
-    >
-      {label}
-    </div>
-  );
-}
-
-function StageCard({
-  icon,
-  title,
-  subtitle,
-  accent,
-  children,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-  accent: "cyan" | "slate" | "emerald";
-  children: React.ReactNode;
-}) {
-  const accentClasses =
-    accent === "cyan"
-      ? "text-orange-300"
-      : accent === "emerald"
-        ? "text-slate-200"
-        : "text-slate-300";
-
-  return (
-    <div className={clsx(stageBase, accentClasses)}>
-      <div className="flex flex-col items-center text-center">
-        <motion.div
-          whileHover={{ scale: 1.04, y: -1 }}
-          transition={{ duration: 0.18, ease: "easeOut" }}
-          className="flex size-16 items-center justify-center rounded-full border border-white/8 bg-[linear-gradient(180deg,#fff7ed,#fde68a)] text-[#3b2b1d] shadow-[0_10px_30px_rgba(0,0,0,0.18)]"
-        >
-          {icon}
-        </motion.div>
-        <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.28em] text-slate-400">
-          {subtitle}
-        </p>
-        <h3 className="mt-2 text-2xl font-medium tracking-tight text-white">{title}</h3>
-      </div>
-      <div className="mt-8 w-full">{children}</div>
-    </div>
-  );
-}
-
-function Connector() {
-  return (
-    <div className="hidden items-center justify-center lg:flex">
-      <div className="h-px w-full bg-[linear-gradient(90deg,rgba(255,255,255,0.02),rgba(251,146,60,0.35),rgba(255,255,255,0.02))]" />
     </div>
   );
 }
@@ -1598,7 +1759,7 @@ function DeviceSelect({
 
   return (
     <div ref={rootRef} className="relative block">
-      <span className="mb-3 block text-sm font-medium text-slate-300">{label}</span>
+      <span className="sr-only">{label}</span>
       <motion.button
         type="button"
         onClick={() => setOpen((current) => !current)}
@@ -1608,7 +1769,7 @@ function DeviceSelect({
             setOpen((current) => !current);
           }
         }}
-        className="flex w-full items-center justify-between rounded-full border border-white/8 bg-[#2d3138] px-5 py-4 text-left shadow-[0_10px_28px_rgba(0,0,0,0.16)] transition hover:border-orange-300/20 hover:bg-[#343942]"
+        className="flex w-full items-center justify-between rounded-full border border-white/8 bg-[#2d3138] px-5 py-4 text-left shadow-[0_10px_28px_rgba(0,0,0,0.16)] transition hover:border-emerald-300/20 hover:bg-[#343942]"
         aria-expanded={open}
         aria-haspopup="listbox"
         whileHover={{ y: -1 }}
@@ -1618,7 +1779,10 @@ function DeviceSelect({
           {selectedDevice ? selectDeviceLabel(selectedDevice) : label}
         </span>
         <HiChevronDown
-          className={clsx("size-5 text-slate-400 transition", open && "rotate-180")}
+          className={clsx(
+            "size-5 text-slate-400 transition",
+            open && "rotate-180",
+          )}
         />
       </motion.button>
       <AnimatePresence>
@@ -1628,9 +1792,14 @@ function DeviceSelect({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.14, ease: "easeOut" }}
-            className="absolute left-0 right-0 z-20 mt-3 overflow-hidden rounded-[1.5rem] border border-white/8 bg-[#2a2f36] shadow-[0_24px_50px_rgba(15,23,42,0.45)] backdrop-blur"
+            className="absolute bottom-full left-0 right-0 z-20 mb-3 overflow-hidden rounded-[1.5rem] border border-white/8 bg-[#2a2f36] shadow-[0_24px_50px_rgba(15,23,42,0.45)] backdrop-blur"
           >
-            <div className="max-h-80 overflow-auto p-2" role="listbox" aria-label={label}>
+            <div
+              className="max-h-80 overflow-auto p-2"
+              role="listbox"
+              aria-label={label}
+            >
+              {!devices.length && <p className="p-3">No drives detected</p>}
               {devices.map((device) => {
                 const selected = device.path === value;
                 return (
@@ -1644,12 +1813,14 @@ function DeviceSelect({
                     className={clsx(
                       "mb-2 flex w-full items-start justify-between rounded-2xl px-4 py-3 text-left last:mb-0 transition",
                       selected
-                        ? "border border-orange-300/16 bg-orange-400/10"
+                        ? "border border-emerald-300/16 bg-emerald-400/10"
                         : "bg-transparent hover:bg-white/6",
                     )}
                   >
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-white">{device.path}</p>
+                      <p className="truncate font-medium text-white">
+                        {device.path}
+                      </p>
                       <p className="mt-1 truncate text-sm text-slate-400">
                         {device.model ?? "Unknown model"}
                       </p>
@@ -1675,7 +1846,9 @@ function DeviceSelect({
                       </div>
                     </div>
                     <div className="ml-4 mt-1 flex size-6 items-center justify-center">
-                      {selected && <HiCheck className="size-5 text-orange-300" />}
+                      {selected && (
+                        <HiCheck className="size-5 text-emerald-300" />
+                      )}
                     </div>
                   </button>
                 );
@@ -1684,57 +1857,6 @@ function DeviceSelect({
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-function DeviceSummary({
-  device,
-  emptyLabel,
-  showExactByteValues,
-  showPowerUserMetadata,
-}: {
-  device: DiskDevice | null;
-  emptyLabel: string;
-  showExactByteValues: boolean;
-  showPowerUserMetadata: boolean;
-}) {
-  if (!device) {
-    return <div className="mt-5 min-h-10 text-sm text-slate-400">{emptyLabel}</div>;
-  }
-
-  return (
-    <div className="mt-5 min-h-10 text-sm text-slate-300">
-      <p className="font-medium text-white">{device.path}</p>
-      <p className="mt-1 text-slate-400">{device.model ?? formatAmount(device.size_bytes, showExactByteValues)}</p>
-      <div className="mt-3 flex flex-wrap justify-center gap-2">
-        <span className="rounded-full bg-white/8 px-3 py-1 text-xs font-semibold text-slate-300">
-          {formatAmount(device.size_bytes, showExactByteValues)}
-        </span>
-        {device.transport && (
-          <span className="rounded-full border border-white/8 px-2.5 py-1 text-xs text-slate-300">
-            {device.transport}
-          </span>
-        )}
-        {device.removable && (
-          <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-xs text-amber-200">
-            removable
-          </span>
-        )}
-        {device.mounted_partitions.length > 0 && (
-          <span className="rounded-full border border-rose-400/20 bg-rose-400/10 px-2.5 py-1 text-xs text-rose-200">
-            {device.mounted_partitions.length} mounted
-          </span>
-        )}
-      </div>
-      {showPowerUserMetadata && (
-        <div className="mt-4 grid gap-2 rounded-2xl border border-white/6 bg-black/10 px-4 py-3 text-left text-xs text-slate-300">
-          <InfoRow label="Path" value={device.path} />
-          <InfoRow label="Model" value={device.model ?? "unknown"} />
-          <InfoRow label="Serial" value={device.serial ?? "unknown"} />
-          <InfoRow label="Transport" value={device.transport ?? "unknown"} />
-        </div>
-      )}
     </div>
   );
 }
@@ -1810,7 +1932,13 @@ function WarningsPanel({
   );
 }
 
-const StatCard = memo(function StatCard({ label, value }: { label: string; value: string }) {
+const StatCard = memo(function StatCard({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
   return (
     <div className="rounded-[1.25rem] border border-white/7 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.03))] px-4 py-4 shadow-[0_10px_24px_rgba(0,0,0,0.14)]">
       <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">
@@ -1865,7 +1993,9 @@ const DetailsPanel = memo(function DetailsPanel({
                 {lines.length === 0 ? (
                   <p className="text-slate-500">No output yet.</p>
                 ) : (
-                  lines.map((line, index) => <p key={`${line}-${index}`}>{line}</p>)
+                  lines.map((line, index) => (
+                    <p key={`${line}-${index}`}>{line}</p>
+                  ))
                 )}
               </div>
             </div>
@@ -1883,13 +2013,23 @@ function loadSettings(): AppSettings {
       ...(partial ?? {}),
     };
 
-    const legacyVerify = window.localStorage.getItem(VERIFY_DEFAULT_STORAGE_KEY);
-    const legacyBackground = window.localStorage.getItem(BACKGROUND_MOTION_STORAGE_KEY);
+    const legacyVerify = window.localStorage.getItem(
+      VERIFY_DEFAULT_STORAGE_KEY,
+    );
+    const legacyBackground = window.localStorage.getItem(
+      BACKGROUND_MOTION_STORAGE_KEY,
+    );
 
-    if (partial?.defaultVerifyAfterClone === undefined && legacyVerify !== null) {
+    if (
+      partial?.defaultVerifyAfterClone === undefined &&
+      legacyVerify !== null
+    ) {
       nextSettings.defaultVerifyAfterClone = legacyVerify === "true";
     }
-    if (partial?.backgroundMotionEnabled === undefined && legacyBackground !== null) {
+    if (
+      partial?.backgroundMotionEnabled === undefined &&
+      legacyBackground !== null
+    ) {
       nextSettings.backgroundMotionEnabled = legacyBackground === "true";
     }
 
@@ -1948,7 +2088,9 @@ function formatMountedPartitionSummary(device: DiskDevice) {
 
   return device.mounted_partitions
     .map((partition) =>
-      partition.mountpoint ? `${partition.path} at ${partition.mountpoint}` : partition.path,
+      partition.mountpoint
+        ? `${partition.path} at ${partition.mountpoint}`
+        : partition.path,
     )
     .join(", ");
 }

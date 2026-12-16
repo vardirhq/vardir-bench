@@ -4,6 +4,11 @@ Use this file as the working checklist for the repository.
 
 ## Active
 
+- [x] Redesign the workspace and replace MLDC branding
+- [x] Harden backend device checks and confirmation
+- [x] Add flash, image and Advanced workflows
+- [x] Test safety and document utilities
+
 - [x] Read `PROJECT_SUMMARY.md`
 - [x] Create `TODO.md`
 - [x] Create `CHANGELOG.md`

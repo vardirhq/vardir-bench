@@ -22,6 +22,9 @@ pub struct DiskDevice {
     pub size_human: String,
     pub model: Option<String>,
     pub serial: Option<String>,
+    pub disk_sequence: Option<String>,
+    pub rotational: Option<bool>,
+    pub read_only: bool,
     pub removable: bool,
     pub transport: Option<String>,
     pub mounted_partitions: Vec<PartitionInfo>,
@@ -32,7 +35,6 @@ pub struct CloneConfig {
     pub source_path: String,
     pub target_path: String,
     pub total_bytes: u64,
-    pub block_size: String,
     pub verify_after_clone: bool,
     pub command_preview: String,
 }

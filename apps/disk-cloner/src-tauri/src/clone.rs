@@ -1,225 +1,199 @@
-use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
-use std::process::{Command, Stdio};
+use crate::models::{CloneProgress, CloneResult, RunPhase, StartCloneResponse};
+use crate::operation::{Operation, Plan};
+use std::io::{BufRead, BufReader, Read, Seek};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
 use tauri::{AppHandle, Emitter, Manager};
-
-use crate::device::{DeviceError, ensure_tool_available};
-use crate::models::{CloneConfig, CloneProgress, CloneResult, RunPhase, StartCloneResponse};
 
 const VERIFY_BUFFER_SIZE: usize = 4 * 1024 * 1024;
 
-pub fn build_clone_config(
-    source_path: &str,
-    target_path: &str,
-    total_bytes: u64,
-    verify_after_clone: bool,
-) -> CloneConfig {
-    let block_size = "64K".to_owned();
-    let command_preview =
-        format!("dd if={source_path} of={target_path} bs={block_size} conv=fsync status=progress");
-
-    CloneConfig {
-        source_path: source_path.to_owned(),
-        target_path: target_path.to_owned(),
-        total_bytes,
-        block_size,
-        verify_after_clone,
-        command_preview,
-    }
-}
-
-pub fn spawn_clone(app: AppHandle, config: CloneConfig) -> Result<StartCloneResponse, DeviceError> {
-    ensure_tool_available("dd")?;
-
-    let run_id = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis().to_string())
-        .unwrap_or_else(|_| "clone-run".to_owned());
-
+pub fn spawn_clone(app: AppHandle, mut plan: Plan) -> StartCloneResponse {
     let response = StartCloneResponse {
-        run_id,
-        command_preview: config.command_preview.clone(),
-        total_bytes: config.total_bytes,
-        verify_after_clone: config.verify_after_clone,
+        run_id: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .to_string(),
+        command_preview: plan.config.command_preview.clone(),
+        total_bytes: plan.config.total_bytes,
+        verify_after_clone: plan.config.verify_after_clone,
     };
-
     std::thread::spawn(move || {
-        let result = run_clone_process(&app, &config);
-        let _ = app.emit("clone-finished", result);
+        let started = Instant::now();
+        let mut progress = CloneProgress::new(RunPhase::Clone, plan.config.total_bytes);
+        let outcome = run(&app, &mut plan, started, &mut progress);
+        let success = outcome.is_ok();
+        let result = result_from_progress(
+            &progress,
+            progress.phase,
+            success,
+            started.elapsed(),
+            outcome.unwrap_or_else(|e| e),
+            progress.raw_output.clone(),
+            plan.config.verify_after_clone,
+            success && plan.config.verify_after_clone,
+        );
         clear_running_flag(&app);
+        let _ = app.emit("clone-finished", result);
     });
-
-    Ok(response)
+    response
 }
 
-fn run_clone_process(app: &AppHandle, config: &CloneConfig) -> CloneResult {
-    let started_at = Instant::now();
-    let mut progress = CloneProgress::new(RunPhase::Clone, config.total_bytes);
-
-    let mut command = Command::new("dd");
-    command
-        .arg(format!("if={}", config.source_path))
-        .arg(format!("of={}", config.target_path))
-        .arg(format!("bs={}", config.block_size))
-        .arg("conv=fsync")
-        .arg("status=progress")
-        .stderr(Stdio::piped())
-        .stdout(Stdio::null());
-
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(err) => {
-            return result_from_progress(
-                &progress,
-                RunPhase::Clone,
-                false,
-                started_at.elapsed(),
-                format!("Failed to start `dd`: {err}"),
-                vec![config.command_preview.clone()],
-                config.verify_after_clone,
-                false,
-            );
-        }
-    };
-
-    if let Some(state) = app.try_state::<crate::CloneRunState>() {
-        if let Ok(mut active_pid) = state.active_pid.lock() {
-            *active_pid = Some(child.id() as i32);
+fn run(
+    app: &AppHandle,
+    plan: &mut Plan,
+    started: Instant,
+    progress: &mut CloneProgress,
+) -> Result<String, String> {
+    let mut prepared = plan
+        .prepare()
+        .map_err(|e| format!("Cannot open drive or create a new output: {e}"))?;
+    if cancellation_requested(app) {
+        return Err("Stopped before launch.".into());
+    }
+    let mut child = prepared
+        .command
+        .spawn()
+        .map_err(|e| format!("Cannot start {}: {e}", plan.program))?;
+    drop(prepared.command);
+    let state = app.state::<crate::CloneRunState>();
+    if let Ok(mut pid) = state.active_pid.lock() {
+        *pid = Some(child.id() as i32);
+        if cancellation_requested(app) {
+            let _ = child.kill();
         }
     }
-
-    let stderr = match child.stderr.take() {
-        Some(stderr) => stderr,
-        None => {
-            return result_from_progress(
-                &progress,
-                RunPhase::Clone,
-                false,
-                started_at.elapsed(),
-                "Failed to capture `dd` stderr.".to_owned(),
-                vec![config.command_preview.clone()],
-                config.verify_after_clone,
-                false,
-            );
-        }
-    };
-
-    let mut reader = BufReader::new(stderr);
+    let mut reader = BufReader::new(prepared.output);
     loop {
         let line = match read_progress_record(&mut reader) {
             Ok(Some(line)) => line,
             Ok(None) => break,
-            Err(err) => {
-                progress
-                    .raw_output
-                    .push(format!("Failed to read dd output: {err}"));
-                return result_from_progress(
-                    &progress,
-                    RunPhase::Clone,
-                    false,
-                    started_at.elapsed(),
-                    "Failed while reading dd output.".to_owned(),
-                    progress.raw_output.clone(),
-                    config.verify_after_clone,
-                    false,
-                );
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e.to_string());
             }
         };
-
-        if cancellation_requested(app) {
-            let _ = child.kill();
-        }
-
-        let trimmed = line.trim().to_owned();
-        if trimmed.is_empty() {
+        let line = line.trim();
+        if line.is_empty() {
             continue;
         }
-
-        progress.raw_output.push(trimmed.clone());
-        progress.elapsed_secs = started_at.elapsed().as_secs();
-
-        if let Some(parsed) = parse_progress_line(&trimmed) {
-            progress.bytes_copied = parsed.bytes_copied;
-            progress.speed_bytes_per_sec = parsed.speed_bytes_per_sec;
-            progress.percent = compute_percent(progress.bytes_copied, config.total_bytes);
-            progress.eta_secs = compute_eta(
-                progress.bytes_copied,
-                config.total_bytes,
-                progress.speed_bytes_per_sec,
-            )
-            .map(|duration| duration.as_secs());
+        if progress.raw_output.len() >= 256 {
+            progress.raw_output.remove(0);
         }
-
-        let _ = app.emit("clone-progress", &progress);
+        progress.raw_output.push(line.into());
+        progress.elapsed_secs = started.elapsed().as_secs();
+        if plan.program == "dd" {
+            if let Some(parsed) = parse_progress_line(line) {
+                progress.bytes_copied = parsed.bytes_copied;
+                progress.speed_bytes_per_sec = parsed.speed_bytes_per_sec;
+                progress.percent = compute_percent(progress.bytes_copied, progress.total_bytes);
+                progress.eta_secs = compute_eta(
+                    progress.bytes_copied,
+                    progress.total_bytes,
+                    progress.speed_bytes_per_sec,
+                )
+                .map(|d| d.as_secs());
+            }
+        } else if let Some((_, fraction)) = line.split_once("pct rescued:") {
+            if let Ok(percent) = fraction
+                .split('%')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .parse::<f32>()
+            {
+                progress.percent = percent / 100.;
+                progress.bytes_copied =
+                    (progress.total_bytes as f64 * progress.percent as f64) as u64;
+            }
+        }
+        let _ = app.emit("clone-progress", &*progress);
     }
-
-    let status = match child.wait() {
-        Ok(status) => status,
-        Err(err) => {
-            progress
-                .raw_output
-                .push(format!("Failed waiting for dd: {err}"));
-            return result_from_progress(
-                &progress,
-                RunPhase::Clone,
-                false,
-                started_at.elapsed(),
-                "Failed waiting for dd to exit.".to_owned(),
-                progress.raw_output.clone(),
-                config.verify_after_clone,
-                false,
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if let Ok(mut pid) = state.active_pid.lock() {
+        *pid = None;
+    }
+    if cancellation_requested(app) {
+        return Err("Stopped. Any output may be incomplete.".into());
+    }
+    if !status.success() {
+        let detail = progress
+            .raw_output
+            .iter()
+            .find(|line| line.starts_with(plan.program))
+            .or(progress.raw_output.last())
+            .cloned()
+            .unwrap_or_default();
+        return Err(format!(
+            "{} returned {status}. {detail} See the run log for details.",
+            plan.program
+        ));
+    }
+    if plan.program == "dd" && progress.bytes_copied != progress.total_bytes {
+        return Err("Transfer ended before the expected byte count was confirmed.".into());
+    }
+    if let Some(dir) = prepared.recovery_dir {
+        use std::os::fd::AsRawFd;
+        let map = std::fs::read_to_string(format!("/proc/self/fd/{}/disk.map", dir.as_raw_fd()))
+            .map_err(|e| e.to_string())?;
+        progress.bytes_copied = recovered_bytes(&map);
+        if progress.bytes_copied != progress.total_bytes {
+            return Err(
+                "Partial recovery. Keep disk.img and disk.map for further rescue attempts.".into(),
             );
         }
-    };
-
-    if let Some(state) = app.try_state::<crate::CloneRunState>() {
-        if let Ok(mut active_pid) = state.active_pid.lock() {
-            *active_pid = None;
+    }
+    if let Some((mut source, mut target)) = prepared.compare {
+        progress.phase = RunPhase::Verify;
+        source
+            .rewind()
+            .and_then(|_| target.rewind())
+            .map_err(|e| e.to_string())?;
+        let result = verify_readers(
+            source.take(progress.total_bytes),
+            target,
+            progress.total_bytes,
+            std::mem::take(&mut progress.raw_output),
+            || cancellation_requested(app),
+            |mut p| {
+                p.elapsed_secs = started.elapsed().as_secs();
+                let _ = app.emit("clone-progress", p);
+            },
+        );
+        let ok = result.is_ok();
+        let summary = result.unwrap_or_else(|e| e);
+        progress.raw_output = summary.raw_output;
+        if !ok {
+            return Err(summary.message);
         }
+        return Ok("Full byte comparison passed.".into());
     }
-
-    progress.bytes_copied = config.total_bytes;
-    progress.percent = 1.0;
-    progress.eta_secs = None;
-    progress.elapsed_secs = started_at.elapsed().as_secs();
-
-    if !status.success() {
-        let final_message = if cancellation_requested(app) {
-            "Clone stopped by user.".to_owned()
-        } else {
-            format!("Clone failed with exit status: {status}")
-        };
-        return result_from_progress(
-            &progress,
-            RunPhase::Clone,
-            false,
-            started_at.elapsed(),
-            final_message,
-            progress.raw_output.clone(),
-            config.verify_after_clone,
-            false,
-        );
+    Ok(match plan.operation {
+        Operation::Read => "All requested sectors were readable.",
+        Operation::Benchmark => "Direct sequential read completed.",
+        Operation::Health => "SMART reported no errors. Review attributes in the log.",
+        Operation::Recover => "All bytes rescued. Keep disk.img and disk.map together.",
+        Operation::Wipe => {
+            "The device accepted secure discard. Physical erasure cannot be verified by MLDC."
+        }
+        Operation::Signatures => "wipefs completed. File contents may still be recoverable.",
+        _ => "Transfer completed without a comparison.",
     }
+    .into())
+}
 
-    if !config.verify_after_clone {
-        return result_from_progress(
-            &progress,
-            RunPhase::Clone,
-            true,
-            started_at.elapsed(),
-            "Clone completed successfully.".to_owned(),
-            progress.raw_output.clone(),
-            false,
-            false,
-        );
-    }
-
-    match run_verification(app, config, started_at, progress.raw_output.clone()) {
-        Ok(result) => result,
-        Err(result) => result,
-    }
+fn recovered_bytes(map: &str) -> u64 {
+    map.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let start = fields.next()?;
+            let size = fields.next()?;
+            if !start.starts_with("0x") || fields.next()? != "+" {
+                return None;
+            }
+            u64::from_str_radix(size.strip_prefix("0x")?, 16).ok()
+        })
+        .sum()
 }
 
 fn read_progress_record<R: BufRead>(reader: &mut R) -> Result<Option<String>, std::io::Error> {
@@ -234,7 +208,10 @@ fn read_progress_record<R: BufRead>(reader: &mut R) -> Result<Option<String>, st
             return Ok(Some(String::from_utf8_lossy(&buffer).into_owned()));
         }
 
-        if let Some(idx) = available.iter().position(|byte| *byte == b'\r' || *byte == b'\n') {
+        if let Some(idx) = available
+            .iter()
+            .position(|byte| *byte == b'\r' || *byte == b'\n')
+        {
             buffer.extend_from_slice(&available[..idx]);
 
             let delimiter = available[idx];
@@ -250,90 +227,6 @@ fn read_progress_record<R: BufRead>(reader: &mut R) -> Result<Option<String>, st
         let len = available.len();
         buffer.extend_from_slice(available);
         reader.consume(len);
-    }
-}
-
-fn run_verification(
-    app: &AppHandle,
-    config: &CloneConfig,
-    started_at: Instant,
-    initial_output: Vec<String>,
-) -> Result<CloneResult, CloneResult> {
-    let source = match File::open(&config.source_path) {
-        Ok(file) => file,
-        Err(err) => {
-            return Err(CloneResult {
-                phase: RunPhase::Verify,
-                success: false,
-                bytes_copied: config.total_bytes,
-                elapsed_secs: started_at.elapsed().as_secs(),
-                average_speed: average_speed(config.total_bytes, started_at.elapsed()),
-                final_message: format!("Verification failed opening source: {err}"),
-                verify_requested: true,
-                verify_completed: false,
-                raw_output: append_output(
-                    initial_output,
-                    format!("Verification failed opening source: {err}"),
-                ),
-            });
-        }
-    };
-
-    let target = match File::open(&config.target_path) {
-        Ok(file) => file,
-        Err(err) => {
-            return Err(CloneResult {
-                phase: RunPhase::Verify,
-                success: false,
-                bytes_copied: config.total_bytes,
-                elapsed_secs: started_at.elapsed().as_secs(),
-                average_speed: average_speed(config.total_bytes, started_at.elapsed()),
-                final_message: format!("Verification failed opening target: {err}"),
-                verify_requested: true,
-                verify_completed: false,
-                raw_output: append_output(
-                    initial_output,
-                    format!("Verification failed opening target: {err}"),
-                ),
-            });
-        }
-    };
-
-    let verify_started = Instant::now();
-    match verify_readers(
-        source,
-        target,
-        config.total_bytes,
-        initial_output,
-        || cancellation_requested(app),
-        |progress| {
-            let mut emitted = progress;
-            emitted.elapsed_secs = started_at.elapsed().as_secs();
-            let _ = app.emit("clone-progress", &emitted);
-        },
-    ) {
-        Ok(summary) => Ok(CloneResult {
-            phase: RunPhase::Verify,
-            success: true,
-            bytes_copied: config.total_bytes,
-            elapsed_secs: started_at.elapsed().as_secs(),
-            average_speed: average_speed(config.total_bytes, verify_started.elapsed()),
-            final_message: "Clone completed and verification passed.".to_owned(),
-            verify_requested: true,
-            verify_completed: true,
-            raw_output: summary.raw_output,
-        }),
-        Err(summary) => Err(CloneResult {
-            phase: RunPhase::Verify,
-            success: false,
-            bytes_copied: config.total_bytes,
-            elapsed_secs: started_at.elapsed().as_secs(),
-            average_speed: average_speed(config.total_bytes, verify_started.elapsed()),
-            final_message: summary.message,
-            verify_requested: true,
-            verify_completed: false,
-            raw_output: summary.raw_output,
-        }),
     }
 }
 
@@ -435,6 +328,12 @@ fn verify_readers<R1: Read, R2: Read, F: FnMut(CloneProgress)>(
         )
         .map(|duration| duration.as_secs());
 
+        if verified_bytes < total_bytes && verified_bytes % (64 * 1024 * 1024) != 0 {
+            continue;
+        }
+        if raw_output.len() >= 256 {
+            raw_output.remove(0);
+        }
         let log_line = format!(
             "Verified {} of {}.",
             crate::models::format_bytes(progress.bytes_copied),
@@ -445,16 +344,17 @@ fn verify_readers<R1: Read, R2: Read, F: FnMut(CloneProgress)>(
         emit_progress(progress.clone());
     }
 
+    if verified_bytes != total_bytes {
+        return Err(VerificationSummary {
+            message: "Verification source length changed.".into(),
+            raw_output,
+        });
+    }
     raw_output.push("Verification completed successfully.".to_owned());
     Ok(VerificationSummary {
         message: "Verification completed successfully.".to_owned(),
         raw_output,
     })
-}
-
-fn append_output(mut raw_output: Vec<String>, line: String) -> Vec<String> {
-    raw_output.push(line);
-    raw_output
 }
 
 fn result_from_progress(
@@ -573,6 +473,29 @@ fn average_speed(bytes_copied: u64, elapsed: Duration) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
+
+    #[test]
+    fn rejects_truncated_verification_source() {
+        assert!(
+            super::verify_readers(
+                Cursor::new([1]),
+                Cursor::new([1]),
+                2,
+                vec![],
+                || false,
+                |_| {}
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn counts_only_rescued_ranges() {
+        assert_eq!(
+            super::recovered_bytes("# map\n0x0 + 1\n0x0 0x100 +\n0x100 0x400 -\n0x500 0x200 +"),
+            768
+        );
+    }
 
     #[test]
     fn parses_standard_dd_progress_line() {

@@ -6,6 +6,10 @@ All notable repository changes should be recorded here.
 
 ### Added
 
+- Added ISO/IMG flashing and raw image creation and restoration with optional byte comparison.
+- Added an Advanced menu for SMART, readability, direct read benchmarking, GNU ddrescue recovery, storage-specific wiping and whole-drive signature removal.
+- Added backend tests for device selection, image validation, exact transfers, recovery maps and verification failures.
+
 - Added `TODO.md` for a checkable working task list.
 - Added `CHANGELOG.md` to track notable repository changes.
 - Added `AGENTS.md` with instructions to check and update both files during work.
@@ -21,6 +25,10 @@ All notable repository changes should be recorded here.
 - Added run report export that writes a text report for completed runs.
 
 ### Changed
+
+- Redesigned the cloning workspace with paired drive illustrations, a new stacked-drive logo and refreshed desktop icons.
+- Replaced optional safety overrides with backend enforcement, fresh device checks, exclusive drive access for transfers and typed destination confirmation.
+- Shared progress, stop, result and report handling across operations. Failed writes retain partial progress.
 
 - Planning a premium industrial redesign pass for the app shell and screen layouts while keeping the existing clone workflow intact.
 - Reworked the app UI into a premium industrial operator-console layout with a branded top bar, persistent step rail, atmospheric background treatment, richer cards, and stronger status surfaces.
