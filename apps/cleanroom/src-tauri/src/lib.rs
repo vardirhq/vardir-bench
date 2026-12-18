@@ -1,9 +1,13 @@
-pub mod backend;
 mod commands;
-pub mod models;
-pub mod services;
 
-use tauri::Manager;
+// The engine lives in the cleanroom-core crate, shared with Vardir Bench.
+// Re-exported so the commands and the Electron sidecar keep their paths.
+pub use cleanroom_core::{backend, models, services};
+
+use tauri::{Emitter, Manager};
+
+/// Sent to the window when a phone is plugged in, unplugged or authorised.
+pub const DEVICE_STATE_CHANGED_EVENT: &str = "cleanroom://device-state-changed";
 
 use commands::app::export_cleanup_report_pdf;
 use commands::app::get_app_bootstrap;
@@ -23,7 +27,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             set_bundled_resource_dir(app.path().resource_dir().ok());
-            device_monitor::start(app.handle().clone());
+            let handle = app.handle().clone();
+            device_monitor::start(move || {
+                let _ = handle.emit(DEVICE_STATE_CHANGED_EVENT, ());
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

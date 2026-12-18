@@ -1,0 +1,3 @@
+/target
+# A library: the apps that use it keep the lock files.
+/Cargo.lock

@@ -534,14 +534,23 @@ dependencies = [
 name = "cleanroom"
 version = "0.2.0"
 dependencies = [
- "apk-info",
- "base64 0.22.1",
- "pdfpdf",
+ "cleanroom-core",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+]
+
+[[package]]
+name = "cleanroom-core"
+version = "0.2.0"
+dependencies = [
+ "apk-info",
+ "base64 0.22.1",
+ "pdfpdf",
+ "serde",
+ "serde_json",
  "time",
 ]
 

@@ -186,6 +186,8 @@ fn bundled_adb_candidates() -> Vec<PathBuf> {
 
     candidates.push(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("src-tauri")
             .join("resources")
             .join(platform_tools_subdir())
             .join(adb_binary_name()),

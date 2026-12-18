@@ -36,18 +36,7 @@ pub fn effective_export_directory() -> PathBuf {
 }
 
 pub fn app_data_root() -> PathBuf {
-    if let Some(path) = std::env::var_os("XDG_DATA_HOME") {
-        return PathBuf::from(path).join("cleanroom");
-    }
-
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("cleanroom");
-    }
-
-    std::env::temp_dir().join("cleanroom")
+    super::paths::data_root()
 }
 
 fn export_directory_for(settings: &AppSettings) -> PathBuf {

@@ -466,15 +466,7 @@ fn sanitize_value(value: &str) -> String {
 }
 
 fn app_cache_root() -> PathBuf {
-    if let Some(path) = std::env::var_os("XDG_CACHE_HOME") {
-        return PathBuf::from(path).join("cleanroom");
-    }
-
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".cache").join("cleanroom");
-    }
-
-    std::env::temp_dir().join("cleanroom")
+    super::paths::cache_root()
 }
 
 fn load_cached_package_metadata(package_name: &str) -> Option<PackageMetadataRecord> {

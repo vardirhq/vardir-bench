@@ -1,0 +1,14 @@
+[package]
+name = "cleanroom-core"
+version = "0.2.0"
+description = "Cleanroom's engine without a UI: ADB, scanning, detection rules, cleanup and reports. Used by the Tauri app, its Electron sidecar and Vardir Bench."
+edition = "2021"
+publish = false
+
+[dependencies]
+apk-info = "1.0.11"
+base64 = "0.22"
+pdfpdf = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["formatting", "local-offset", "parsing"] }
