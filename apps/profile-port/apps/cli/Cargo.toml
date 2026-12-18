@@ -1,0 +1,15 @@
+[package]
+name = "profileport-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "ProfilePort command-line interface"
+
+[[bin]]
+name = "profileport-cli"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.9", features = ["derive"] }
+profileport-engine = { path = "../../crates/engine" }
+profileport-package = { path = "../../crates/package" }
