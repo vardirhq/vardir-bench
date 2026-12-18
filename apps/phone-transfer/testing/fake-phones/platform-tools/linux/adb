@@ -1,0 +1,41 @@
+#!/bin/bash
+# Two pretend phones for trying phone-transfer in Bench without any. Each
+# phone is a folder: $D/phones/<serial>/sdcard is its shared storage, and
+# $D/phones/<serial>.props holds "maker|model|android". Run ./seed first.
+# A file $D/phones/<serial>.state containing "unauthorized" makes that phone
+# wait for "Allow USB debugging". FAKE_SLOW=0.2 slows each copy down.
+D=${FAKE_DIR:-${TMPDIR:-/tmp}/phone-transfer-fake-phones}
+echo "$*" >> "$D/calls.log"
+serial=""
+if [ "$1" = "-s" ]; then serial=$2; shift 2; fi
+root="$D/phones/$serial/sdcard"
+map() { local p=$1; echo "${p/#\/sdcard\//$root/}"; }
+case "$1" in
+  version) echo "Android Debug Bridge version 1.0.41 (fake)";;
+  start-server|kill-server) echo "$1" >> "$D/server.log";;
+  devices)
+    echo "List of devices attached"
+    for dir in "$D"/phones/*/; do
+      s=$(basename "$dir"); st=device
+      [ -f "$D/phones/$s.state" ] && st=$(cat "$D/phones/$s.state")
+      echo "$s    $st usb:1 model:fake transport_id:1"
+    done;;
+  shell)
+    line=$2
+    IFS='|' read -r maker model android < "$D/phones/$serial.props"
+    case "$line" in
+      "'getprop' 'ro.product.manufacturer'") echo "$maker";;
+      "'getprop' 'ro.product.model'") echo "$model";;
+      "'getprop' 'ro.build.version.release'") echo "$android";;
+      "'getprop' "*) echo;;
+      "'df' "*) free=$(cat "$D/phones/$serial.free" 2>/dev/null || echo 50000000)
+              echo "Filesystem 1K-blocks Used Available Use% Mounted on"
+              echo "/dev/fuse 120000000 1 $free 1% /storage/emulated";;
+      "'content' "*) echo "Result: Bundle[{}]"; echo "$line" >> "$D/$serial.scans";;
+      "'am' "*) echo "Broadcasting: Intent"; echo "$line" >> "$D/$serial.scans";;
+      *) eval "${line//\'\/sdcard\//\'$root/}" 2>/dev/null | sed "s|$root/|/sdcard/|g";;
+    esac;;
+  pull) [ "$2" = "-a" ] && shift; cp -p "$(map "$2")" "$3";;
+  push) sleep "${FAKE_SLOW:-0}"; cp -p "$2" "$(map "$3")";;
+  *) exit 0;;
+esac

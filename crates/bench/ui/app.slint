@@ -2,8 +2,9 @@ import { Theme, Motion, Status, AppHeader, ToolTile, SectionLabel, StatusText, B
 
 import { ProfilePortPage, Port, ProfileItem, DriveItem, BackupRow } from "profile_port.slint";
 import { CleanroomPage, Clean, PhoneItem, AppItem, ReportItem } from "cleanroom.slint";
+import { PhoneTransferPage, Move, PhoneRow } from "phone_transfer.slint";
 
-export { Theme, Motion, Port, ProfileItem, DriveItem, BackupRow, Clean, PhoneItem, AppItem, ReportItem }
+export { Theme, Motion, Port, ProfileItem, DriveItem, BackupRow, Clean, PhoneItem, AppItem, ReportItem, Move, PhoneRow }
 
 /// One finished job, read from the stick's job log.
 export struct Job {
@@ -23,7 +24,7 @@ component HomePage inherits VerticalLayout {
     padding-bottom: 32px;
     padding-left: 48px;
     padding-right: 48px;
-    spacing: 28px;
+    spacing: 24px;
 
     VerticalLayout {
         spacing: 6px;
@@ -42,34 +43,51 @@ component HomePage inherits VerticalLayout {
         }
     }
 
-    // Three tools side by side, equal widths whatever their text.
-    HorizontalLayout {
-        spacing: 16px;
-        ToolTile {
-            tool: "profile-port";
-            title: "Move a user to a new PC";
-            description: "Copies files and settings onto this stick, then onto the new PC, and checks every file.";
-            status: Status.ok;
-            status-text: "Runs on this PC";
-            activated => { root.open("profile-port"); }
+    // Grouped by what the technician is working on; two equal tiles a row.
+    VerticalLayout {
+        spacing: 12px;
+        SectionLabel { text: "PCs and drives"; }
+        HorizontalLayout {
+            spacing: 16px;
+            ToolTile {
+                tool: "profile-port";
+                title: "Move a user to a new PC";
+                description: "Copies files and settings onto this stick, then onto the new PC, and checks every file.";
+                status: Status.ok;
+                status-text: "Runs on this PC";
+                activated => { root.open("profile-port"); }
+            }
+            ToolTile {
+                tool: "disk cloner";
+                title: "Clone a drive";
+                description: root.host-linux
+                    ? "Clones drives and writes disk images. Can't clone the drive this PC is running from."
+                    : "Restart this PC from the stick to clone drives or write disk images. Windows stays untouched.";
+                status: root.host-linux ? Status.ok : Status.warn;
+                status-text: root.host-linux ? "Runs on this PC · needs admin rights" : "Needs a restart from the stick";
+                activated => { root.open("disk cloner"); }
+            }
         }
-        ToolTile {
-            tool: "cleanroom";
-            title: "Clean an Android phone";
-            description: "Finds junk apps over USB, removes the ones you pick, and writes a report for the customer.";
-            status: Status.ok;
-            status-text: "Runs on this PC · phone over USB";
-            activated => { root.open("cleanroom"); }
-        }
-        ToolTile {
-            tool: "disk cloner";
-            title: "Clone a drive";
-            description: root.host-linux
-                ? "Clones drives and writes disk images. Can't clone the drive this PC is running from."
-                : "Restart this PC from the stick to clone drives or write disk images. Windows stays untouched.";
-            status: root.host-linux ? Status.ok : Status.warn;
-            status-text: root.host-linux ? "Runs on this PC · needs admin rights" : "Needs a restart from the stick";
-            activated => { root.open("disk cloner"); }
+        Rectangle { height: 8px; }
+        SectionLabel { text: "Phones"; }
+        HorizontalLayout {
+            spacing: 16px;
+            ToolTile {
+                tool: "phone-transfer";
+                title: "Move to a new phone";
+                description: "Copies photos, videos and music from the old Android phone to the new one over USB, and checks every file.";
+                status: Status.ok;
+                status-text: "Runs on this PC · both phones over USB";
+                activated => { root.open("phone-transfer"); }
+            }
+            ToolTile {
+                tool: "cleanroom";
+                title: "Clean an Android phone";
+                description: "Finds junk apps over USB, removes the ones you pick, and writes a report for the customer.";
+                status: Status.ok;
+                status-text: "Runs on this PC · phone over USB";
+                activated => { root.open("cleanroom"); }
+            }
         }
     }
 
@@ -165,7 +183,7 @@ export component AppWindow inherits Window {
             title: root.page == "home" ? "Vardir Bench" : "Vardir Bench / " + root.page;
             detail: root.page == "home" ? root.stick-detail : "";
             // A running job keeps the tool open; its result waits there.
-            show-back: root.page != "home" && !Port.busy && !Clean.busy;
+            show-back: root.page != "home" && !Port.busy && !Clean.busy && !Move.busy;
             back => { root.page = "home"; }
         }
         if root.page == "home": HomePage {
@@ -175,6 +193,7 @@ export component AppWindow inherits Window {
         }
         if root.page == "profile-port": ProfilePortPage { vertical-stretch: 1; }
         if root.page == "cleanroom": CleanroomPage { vertical-stretch: 1; }
+        if root.page == "phone-transfer": PhoneTransferPage { vertical-stretch: 1; }
         if root.page == "disk cloner": ToolPlaceholder {
             tool: root.page;
             back => { root.page = "home"; }

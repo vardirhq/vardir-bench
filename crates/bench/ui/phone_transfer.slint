@@ -1,0 +1,255 @@
+// phone-transfer in Bench: copy photos, videos and music from the customer's
+// old Android phone to the new one over USB, checking every file. The logic
+// is the phonetransfer-core crate; src/phone_transfer.rs moves values between
+// it and the Move global below.
+
+import {
+    Theme, Status, Button, ButtonKind, SectionLabel,
+    Panel, ChoiceRow, CheckBox, Message, Working, Scroll,
+} from "@bench-ui";
+
+export struct PhoneRow {
+    title: string,
+    subtitle: string,
+    status: Status,
+    status-text: string,
+    ready: bool,
+}
+
+/// Everything the phone-transfer screens show, and what they ask Rust to do.
+export global Move {
+    in property <bool> no-adb: false;
+    in property <bool> looking: true;
+    in property <[PhoneRow]> phones;
+    in-out property <int> from-index: -1;
+    in-out property <int> to-index: -1;
+
+    // What the old phone has.
+    in property <bool> scanning: false;
+    in property <bool> scanned: false;
+    in property <string> scan-error;
+    in property <string> photos-text;
+    in property <string> videos-text;
+    in property <string> music-text;
+    in property <bool> has-photos;
+    in property <bool> has-videos;
+    in property <bool> has-music;
+    in-out property <bool> copy-photos: true;
+    in-out property <bool> copy-videos: true;
+    in-out property <bool> copy-music: true;
+    /// "8.4 GB" for what is ticked.
+    in property <string> selected-size;
+    in property <string> space-warning;
+
+    // A running or finished transfer.
+    in property <bool> busy: false;
+    in property <bool> stopping: false;
+    in property <string> stats;
+    in property <string> current;
+    /// How far, 0 to 1; below 0 while unknown.
+    in property <float> fraction: -1;
+    in-out property <bool> showing-result: false;
+    in property <bool> result-ok: true;
+    in property <string> result-title;
+    in property <string> result-text;
+    in property <string> result-items;
+
+    callback from-clicked(int);
+    callback to-clicked(int);
+    callback selection-changed;
+    callback start;
+    callback stop;
+    callback done;
+
+    out property <bool> chosen: self.from-index >= 0 && self.to-index >= 0 && self.from-index != self.to-index;
+    out property <bool> anything: (self.copy-photos && self.has-photos) || (self.copy-videos && self.has-videos) || (self.copy-music && self.has-music);
+    out property <string> from-title: self.from-index >= 0 && self.from-index < self.phones.length ? self.phones[self.from-index].title : "";
+    out property <string> to-title: self.to-index >= 0 && self.to-index < self.phones.length ? self.phones[self.to-index].title : "";
+}
+
+component PhoneList inherits VerticalLayout {
+    /// Which phone this list picks: 0 old, 1 new.
+    in property <int> role;
+    spacing: Theme.space-2;
+    for p[i] in Move.phones: ChoiceRow {
+        name: p.title;
+        id: p.subtitle;
+        status: p.status;
+        status-text: p.status-text;
+        selected: root.role == 0 ? Move.from-index == i : Move.to-index == i;
+        // One that isn't allowed yet can't be chosen. Choosing the other
+        // list's phone swaps the two.
+        enabled: p.ready;
+        clicked => {
+            if (root.role == 0) { Move.from-clicked(i); } else { Move.to-clicked(i); }
+        }
+    }
+}
+
+component SetupPage inherits VerticalLayout {
+    spacing: Theme.space-4;
+    property <int> ready-count: Move.phones.length;
+
+    if Move.no-adb: Message {
+        status: Status.danger;
+        title: "adb is missing from the stick";
+        text: "Bench talks to phones through Google's adb. Put the platform-tools folder next to Bench on the stick, then open this tool again.";
+    }
+    if !Move.no-adb && Move.looking: Working { title: "Looking for phones"; }
+    if !Move.no-adb && !Move.looking && Move.phones.length < 2: Panel {
+        title: Move.phones.length == 0 ? "Connect both phones" : "Connect the other phone";
+        description: "Both phones need USB debugging on. On each: Settings › About phone, tap Build number seven times, then turn on USB debugging in Developer options. Then connect it with a cable that carries data.";
+        for p in Move.phones: ChoiceRow {
+            name: p.title;
+            id: p.subtitle;
+            status: p.status;
+            status-text: p.status-text;
+            enabled: false;
+        }
+        Text {
+            text: "Waiting for phones. They appear here by themselves.";
+            color: Theme.muted;
+            font-size: Theme.small-size;
+        }
+    }
+    if Move.phones.length >= 2: Panel {
+        step: "1";
+        title: "Old phone";
+        description: "The one the photos are on now. Nothing on it is changed.";
+        PhoneList { role: 0; }
+    }
+    if Move.phones.length >= 2: Panel {
+        step: "2";
+        title: "New phone";
+        description: "Files go into the same folders they were in. Nothing already on it is overwritten.";
+        PhoneList { role: 1; }
+    }
+    if Move.chosen: Panel {
+        step: "3";
+        title: "What to copy";
+        if Move.scanning: Working { title: "Looking for photos, videos and music"; current: Move.from-title; }
+        if Move.scan-error != "": Message { status: Status.warn; text: Move.scan-error; }
+        if Move.scanned: CheckBox {
+            text: "Photos · " + Move.photos-text;
+            checked <=> Move.copy-photos;
+            enabled: Move.has-photos;
+            toggled => { Move.selection-changed(); }
+        }
+        if Move.scanned: CheckBox {
+            text: "Videos · " + Move.videos-text;
+            checked <=> Move.copy-videos;
+            enabled: Move.has-videos;
+            toggled => { Move.selection-changed(); }
+        }
+        if Move.scanned: CheckBox {
+            text: "Music · " + Move.music-text;
+            checked <=> Move.copy-music;
+            enabled: Move.has-music;
+            toggled => { Move.selection-changed(); }
+        }
+        if Move.scanned: Text {
+            text: "Contacts, messages and apps aren't copied here. They come across from the customer's Google account when the new phone is set up with it.";
+            font-size: Theme.small-size;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        if Move.space-warning != "": Message { status: Status.warn; title: "Not enough room on the new phone"; text: Move.space-warning; }
+    }
+    if Move.chosen && Move.scanned: HorizontalLayout {
+        alignment: end;
+        Button {
+            text: Move.anything ? "Copy " + Move.selected-size + " to the new phone" : "Copy to the new phone";
+            kind: ButtonKind.primary;
+            enabled: Move.anything && Move.space-warning == "";
+            clicked => { Move.start(); }
+        }
+    }
+}
+
+component TransferResult inherits Panel {
+    if Move.busy: Working {
+        title: Move.stopping ? "Stopping after this file" : "Copying to " + Move.to-title;
+        stats: Move.stats;
+        current: Move.current;
+        fraction: Move.fraction;
+    }
+    if Move.busy: Text {
+        text: "Keep both phones connected and unlocked. Each file is checked on the new phone before the next one starts.";
+        color: Theme.text-dim;
+        wrap: word-wrap;
+    }
+    if Move.busy: HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Stop";
+            enabled: !Move.stopping;
+            clicked => { Move.stop(); }
+        }
+    }
+    if !Move.busy: Message {
+        status: Move.result-ok ? Status.ok : Status.warn;
+        title: Move.result-title;
+        text: Move.result-text;
+    }
+    if !Move.busy && Move.result-items != "": VerticalLayout {
+        spacing: Theme.space-2;
+        SectionLabel { text: "In the report"; }
+        Text {
+            text: Move.result-items;
+            font-family: Theme.data-family;
+            font-size: Theme.data-size;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+    }
+    if !Move.busy: HorizontalLayout {
+        alignment: end;
+        Button { text: "Done"; kind: ButtonKind.primary; clicked => { Move.done(); } }
+    }
+}
+
+/// A centred column at most 880px wide.
+component Column inherits HorizontalLayout {
+    alignment: center;
+    padding-left: 48px;
+    padding-right: 48px;
+    VerticalLayout {
+        max-width: 880px;
+        preferred-width: 880px;
+        horizontal-stretch: 1;
+        spacing: Theme.space-4;
+        alignment: start;
+        @children
+    }
+}
+
+export component PhoneTransferPage inherits VerticalLayout {
+    Column {
+        padding-top: Theme.space-8;
+        VerticalLayout {
+            spacing: Theme.space-1;
+            Text {
+                text: "Move to a new phone";
+                font-size: Theme.display-size;
+                font-weight: Theme.display-weight;
+                color: Theme.text;
+            }
+            Text {
+                text: Move.chosen ? Move.from-title + " → " + Move.to-title : "Photos, videos and music, from one Android phone to another";
+                font-family: Theme.data-family;
+                font-size: Theme.data-size;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+    }
+    Scroll {
+        vertical-stretch: 1;
+        Column {
+            padding-top: Theme.space-6;
+            padding-bottom: Theme.space-12;
+            if !Move.showing-result: SetupPage { }
+            if Move.showing-result: TransferResult { }
+        }
+    }
+}

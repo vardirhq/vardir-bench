@@ -8,6 +8,7 @@
 
 mod cleanroom;
 mod jobs;
+mod phone_transfer;
 mod profile_port;
 
 use std::path::{Path, PathBuf};
@@ -29,6 +30,7 @@ fn main() -> Result<(), slint::PlatformError> {
     bench_adb::set_platform_tools(stick.join("platform-tools"));
     bench_adb::set_home(stick.join("bench-data").join("adb"));
     let _phone_watch = cleanroom::install(&ui, &stick);
+    let _transfer_watch = phone_transfer::install(&ui, &stick);
 
     let result = ui.run();
     bench_adb::stop_server_if_started();

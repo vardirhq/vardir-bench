@@ -18,6 +18,8 @@ profileport-engine = { path = "../../apps/profile-port/crates/engine" }
 profileport-flow = { path = "../../apps/profile-port/crates/flow" }
 # cleanroom's engine, used in place from apps/cleanroom.
 cleanroom-core = { path = "../../apps/cleanroom/core" }
+# phone-transfer's engine, used in place from apps/phone-transfer.
+phonetransfer-core = { path = "../../apps/phone-transfer/core" }
 
 [dev-dependencies]
 tempfile = "3"
