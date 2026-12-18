@@ -6,6 +6,7 @@
 // No console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cleanroom;
 mod jobs;
 mod profile_port;
 
@@ -23,6 +24,8 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_jobs(jobs::recent(&stick));
     // Lives as long as the window: it watches for drives being plugged in.
     let _drive_watch = profile_port::install(&ui, &stick);
+    // Stops adb's server, if Bench started it, when the window closes.
+    let _phones = cleanroom::install(&ui, &stick);
 
     ui.run()
 }

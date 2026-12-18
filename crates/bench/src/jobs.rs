@@ -36,6 +36,15 @@ pub enum Outcome {
     Failed,
 }
 
+/// "16 Dec 2026 15:40 UTC", now: the time on a job's line.
+pub fn now_utc() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    profileport_flow::utc_date_time(now)
+}
+
 fn log_path(stick: &Path) -> PathBuf {
     stick.join("bench-data").join("jobs.jsonl")
 }

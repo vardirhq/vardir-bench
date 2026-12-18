@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use profileport_engine::{
@@ -92,18 +92,9 @@ impl Outcome {
     }
 }
 
-/// "16 Dec 2026 15:40 UTC", now.
-fn log_when() -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    flow::utc_date_time(now)
-}
-
 /// "48.2 GB · 16 Dec 2026 15:40 UTC" for the job log.
 fn log_detail(bytes: u64) -> String {
-    format!("{} · {}", flow::human_bytes(bytes), log_when())
+    format!("{} · {}", flow::human_bytes(bytes), jobs::now_utc())
 }
 
 /// Split report text into its summary (the first line) and the items it
@@ -775,7 +766,7 @@ pub fn install(app: &AppWindow, stick: &Path) -> Timer {
                     };
                     Ok(Outcome::new((title.into(), text), ok).logged(
                         "Prepared the drive for the next customer".into(),
-                        format!("{count} backup(s) · {}", log_when()),
+                        format!("{count} backup(s) · {}", jobs::now_utc()),
                         if ok {
                             LogOutcome::Ok
                         } else {
@@ -795,7 +786,7 @@ pub fn install(app: &AppWindow, stick: &Path) -> Timer {
                     Ok(
                         Outcome::new(("Backup wiped from the drive".into(), text), true).logged(
                             format!("Wiped a backup · {}", item.title),
-                            log_when(),
+                            jobs::now_utc(),
                             LogOutcome::Ok,
                             "Wiped",
                         ),

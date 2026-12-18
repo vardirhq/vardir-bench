@@ -38,11 +38,14 @@ with a ticket number at most, never a customer's name.
 | Tool | State |
 |---|---|
 | profile-port | In Bench. Its logic is `apps/profile-port/crates/flow`, shared with profile-port's own desktop app; Bench's screens are `crates/bench/ui/profile_port.slint` and `crates/bench/src/profile_port.rs`. |
-| cleanroom | Not yet: still its own app under `apps/`. |
+| cleanroom | In Bench. Its logic is `apps/cleanroom/core`; Bench's screens are `crates/bench/ui/cleanroom.slint` and `crates/bench/src/cleanroom.rs`. On the stick, `apps/cleanroom/platform-tools` goes next to Bench as `platform-tools/`. |
 | disk cloner | Not yet: still its own app under `apps/`. |
 
 To try profile-port without a USB drive, point it at a folder:
 `PROFILEPORT_DRIVES=/path/to/folder cargo run -p bench`.
+
+To try cleanroom without a phone, on Linux, use the pretend adb:
+`CLEANROOM_RESOURCE_DIR=apps/cleanroom/testing/fake-phone cargo run -p bench`.
 
 ### Checks
 

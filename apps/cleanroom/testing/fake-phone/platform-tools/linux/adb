@@ -1,0 +1,44 @@
+#!/bin/bash
+# A pretend phone for trying Cleanroom's screens in Bench without one.
+# Modes, written to $D/mode: ready (default), unauth, two. Delete $D to start over.
+D=${FAKE_DIR:-${TMPDIR:-/tmp}/cleanroom-fake-phone}; mkdir -p "$D"
+[ -f "$D/mode" ] || echo ready > "$D/mode"
+[ -f "$D/removed" ] || : > "$D/removed"
+echo "$*" >> "$D/calls.log"
+mode=$(cat "$D/mode")
+[ "$1" = "-s" ] && shift 2
+user_pkgs="com.sta.viruscleaner.antivirus com.superfast.phonecleaner.booster com.whatsapp com.spotify.music com.nordic.flashlight.free com.fakelaunch.home.launcher"
+sys_pkgs="com.android.settings com.android.systemui com.google.android.apps.nexuslauncher com.android.phone"
+removed=$(cat "$D/removed")
+list() { for p in $1; do grep -qx "$p" "$D/removed" || echo "package:$p"; done; }
+case "$1" in
+  version) echo "Android Debug Bridge version 1.0.41";;
+  start-server|kill-server) echo "$1" >> "$D/server.log";;
+  devices)
+    echo "List of devices attached"
+    case $mode in
+      ready) echo "R58N91ABCDE            device usb:1-1 product:a52qnsxx model:SM_A525F device:a52q transport_id:1";;
+      unauth) echo "R58N91ABCDE            unauthorized usb:1-1 transport_id:1";;
+      two) echo "R58N91ABCDE            device usb:1-1 product:a52qnsxx model:SM_A525F device:a52q transport_id:1"
+           echo "1A2B3C4D5E6F            device usb:1-2 product:oriole model:Pixel_6 device:oriole transport_id:2";;
+    esac;;
+  shell)
+    shift
+    case "$1 $2" in
+      "getprop ro.product.manufacturer") echo samsung;;
+      "getprop ro.product.model") echo SM-A525F;;
+      "getprop ro.build.version.release") echo 14;;
+      "getprop "*) echo "";;
+      "pm list")
+        if [ "$3" = "packages" ] && [ "$4" = "-3" ]; then list "$user_pkgs"; else list "$user_pkgs $sys_pkgs"; fi;;
+      "pm path") exit 1;;
+      "pm dump") echo "";;
+      "cmd package") echo "com.google.android.apps.nexuslauncher/.NexusLauncherActivity";;
+      "dumpsys notification") echo "";;
+      "am start") echo "Starting: Intent { act=$4 }";;
+    esac;;
+  uninstall)
+    if [ "$2" = "com.whatsapp" ]; then echo "Failure [DELETE_FAILED_DEVICE_POLICY_MANAGER]"; exit 0; fi
+    sleep 1; echo "$2" >> "$D/removed"; echo Success;;
+  *) exit 0;;
+esac

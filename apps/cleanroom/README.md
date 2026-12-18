@@ -1,80 +1,32 @@
 # Cleanroom
 
-Cleanroom is a Tauri 2 desktop workbench for technicians who need to inspect Android phones over ADB, identify likely junk apps, recover hijacked defaults, and document safe cleanup.
+Cleanroom finds junk apps on Android phones over USB: fake cleaners,
+boosters, launchers, antivirus and ad spam. The technician removes the ones
+they pick, and the customer gets a report in English or Norwegian.
 
-## Current state
+It runs inside [Vardir Bench](../../README.md), from the technician's USB
+stick. Its screens are Bench's `crates/bench/ui/cleanroom.slint` and
+`crates/bench/src/cleanroom.rs`.
 
-- Real ADB-backed device discovery, package scanning, cleanup, and reporting are wired.
-- The app supports live device tracking, multi-device selection, cleanup guardrails, and persisted reports with JSON, text, and bilingual PDF export.
-- Package labels and icons are resolved asynchronously and cached to keep the shell responsive.
-- A Linux-to-Windows `x86_64-pc-windows-gnu` cross-build path has been validated for unsigned `.exe` output.
+## What's here
 
-## Development
+| Folder | What it is |
+|---|---|
+| `core` | The engine, `cleanroom-core`: talks to the phone through adb, scores apps against the rules, removes apps, writes reports and PDFs. No UI. |
+| `data/rules` | The junk-app rules: known bad packages, keywords and trusted vendors. Built into the engine; `CLEANROOM_RULES_DIR` points it at other copies while editing them. |
+| `platform-tools` | Google's adb for Windows and Linux. On the stick it goes next to Bench as `platform-tools/`. Check Google's terms for redistributing it before selling sticks. |
+| `testing/fake-phone` | A pretend adb for trying the screens without a phone, on Linux. |
+| `android-spike` | An experiment with adb from a phone instead of a PC. |
+| `docs` | How detection is meant to work, and the product notes. |
 
-```bash
-pnpm install
-pnpm tauri dev
+The Tauri and Electron desktop app that came before Bench was removed once
+Bench had its screens; it is in the history before that commit.
+
+## Checks
+
+```sh
+cd core
+cargo fmt --check
+cargo clippy
+cargo test
 ```
-
-Electron migration path:
-
-```bash
-pnpm build:electron:sidecar
-pnpm electron:dev
-```
-
-If `electron:dev` fails with `Electron failed to install correctly`, allow the blocked install script first:
-
-```bash
-pnpm approve-builds
-```
-
-Electron packaging:
-
-```bash
-pnpm dist:electron:linux
-pnpm dist:electron:win
-```
-
-These package commands stage the platform resources and Rust sidecar into `electron-resources/` before invoking `electron-builder`.
-
-## Quality gate
-
-Frontend:
-
-```bash
-pnpm lint
-pnpm format:check
-pnpm test
-pnpm build
-```
-
-Rust:
-
-```bash
-cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
-```
-
-Combined:
-
-```bash
-pnpm quality
-```
-
-Windows packaging:
-
-```bash
-pnpm build:windows:portable
-pnpm build:windows:installer
-```
-
-`pnpm build:windows:installer` requires `makensis`. See [Windows cross-build notes](./docs/windows-cross-build.md).
-
-## Docs
-
-- [Product summary](./docs/product-summary.md)
-- [Quality workflow](./docs/quality-workflow.md)
-- [Windows cross-build notes](./docs/windows-cross-build.md)
-- [Detection philosophy](./docs/detection-philosophy.md)

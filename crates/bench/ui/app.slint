@@ -1,8 +1,9 @@
 import { Theme, Motion, Status, AppHeader, ToolTile, SectionLabel, StatusText, Button, ButtonKind, Caption } from "@bench-ui";
 
 import { ProfilePortPage, Port, ProfileItem, DriveItem, BackupRow } from "profile_port.slint";
+import { CleanroomPage, Clean, PhoneItem, AppItem, ReportItem } from "cleanroom.slint";
 
-export { Theme, Motion, Port, ProfileItem, DriveItem, BackupRow }
+export { Theme, Motion, Port, ProfileItem, DriveItem, BackupRow, Clean, PhoneItem, AppItem, ReportItem }
 
 /// One finished job, read from the stick's job log.
 export struct Job {
@@ -164,7 +165,7 @@ export component AppWindow inherits Window {
             title: root.page == "home" ? "Vardir Bench" : "Vardir Bench / " + root.page;
             detail: root.page == "home" ? root.stick-detail : "";
             // A running job keeps the tool open; its result waits there.
-            show-back: root.page != "home" && !Port.busy;
+            show-back: root.page != "home" && !Port.busy && !Clean.busy;
             back => { root.page = "home"; }
         }
         if root.page == "home": HomePage {
@@ -173,7 +174,8 @@ export component AppWindow inherits Window {
             open(tool) => { root.page = tool; }
         }
         if root.page == "profile-port": ProfilePortPage { vertical-stretch: 1; }
-        if root.page != "home" && root.page != "profile-port": ToolPlaceholder {
+        if root.page == "cleanroom": CleanroomPage { vertical-stretch: 1; }
+        if root.page == "disk cloner": ToolPlaceholder {
             tool: root.page;
             back => { root.page = "home"; }
         }
