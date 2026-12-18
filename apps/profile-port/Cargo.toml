@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["apps/desktop", "apps/cli", "crates/package", "crates/engine"]
+members = ["apps/desktop", "apps/cli", "crates/package", "crates/engine", "crates/flow"]
 
 [workspace.package]
 # The one version for every crate. release.yml checks a v* tag against it.

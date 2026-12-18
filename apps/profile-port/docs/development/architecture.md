@@ -8,12 +8,14 @@ decision records describe design intent and can include future work.
 |---|---|
 | `apps/desktop` | Slint UI, profile/package selection, code confirmation, worker threads, progress and result text |
 | `apps/cli` | Command-line parsing, interactive prompts, reports and exit codes |
+| `crates/flow` | The screens' logic for the desktop and Vardir Bench: lists, checks before a button is enabled, report text |
 | `crates/engine` | Filesystem traversal, profiles and known folders, exclusions, export/resume, verification, restore and platform handling |
 | `crates/package` | Transfer codes, encrypted package, manifest, pack files, reading and crash recovery |
 | `scripts` | CLI smoke tests and a Linux screenshot helper |
 
-The desktop and CLI call the engine directly. The desktop's `transfer.rs` adds
-preflight checks and a path-based cloud warning; it is not a separate service.
+The desktop and CLI call the engine directly. `crates/flow` (the screens'
+logic, shared by the desktop and Vardir Bench) adds preflight checks and a
+path-based cloud warning; it is not a separate service.
 The desktop runs package preparation (including key derivation) and long copy,
 resume, verify and restore operations on worker threads, and posts
 progress/results to the UI event loop. The current UI has no cancellation of an active

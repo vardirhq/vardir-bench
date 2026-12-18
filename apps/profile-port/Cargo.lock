@@ -3813,6 +3813,7 @@ name = "profileport-desktop"
 version = "0.1.0"
 dependencies = [
  "profileport-engine",
+ "profileport-flow",
  "rfd",
  "slint",
  "slint-build",
@@ -3829,6 +3830,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "profileport-flow"
+version = "0.1.0"
+dependencies = [
+ "profileport-engine",
+ "tempfile",
 ]
 
 [[package]]

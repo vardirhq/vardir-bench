@@ -1,9 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod transfer;
 slint::include_modules!();
 
 use profileport_engine::{self as engine, package::TransferCode, ExportOptions, PreparedExport, Progress};
+use profileport_flow as transfer;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::RefCell,

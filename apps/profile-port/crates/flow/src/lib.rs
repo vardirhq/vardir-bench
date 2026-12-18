@@ -1,6 +1,7 @@
-//! The desktop app's logic, kept free of Slint so it can be tested: what the
-//! screens list, what they check before enabling a button, and the text they
-//! show. `main.rs` only moves values between these functions and the UI.
+//! ProfilePort's screen logic, kept free of any UI toolkit so it can be
+//! tested: what the screens list, what they check before enabling a button,
+//! and the text they show. The desktop app and Vardir Bench only move values
+//! between these functions and their UI.
 
 use profileport_engine::{
     self as engine,
@@ -488,7 +489,7 @@ fn now_unix() -> i64 {
 }
 
 /// "27 Nov 2026 14:03 UTC", without a date library (same algorithm as the CLI).
-fn utc_date_time(unix: i64) -> String {
+pub fn utc_date_time(unix: i64) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let days = unix.div_euclid(86_400);
     let secs = unix.rem_euclid(86_400);

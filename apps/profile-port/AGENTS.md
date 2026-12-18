@@ -18,20 +18,22 @@ data, so correctness and honest reporting matter more than features.
 | `profileport-package` | `crates/package` | Encrypted, chunked package format: transfer codes, crypto, manifest log, writer/reader, crash recovery. Knows nothing about filesystems beyond its own directory. |
 | `profileport-engine` | `crates/engine` | Walks profiles and writes them into packages; verify; restore; folder mapping; name rules; platform code. Re-exports the package crate as `profileport_engine::package`. |
 | `profileport-cli` | `apps/cli` | `profileport-cli` binary: clap subcommands, prompts, printed reports, exit codes. |
-| `profileport-desktop` | `apps/desktop` | Slint UI (`ProfilePort` binary). Its `src/transfer.rs` is a thin bridge to the engine. |
+| `profileport-flow` | `crates/flow` | The screens' logic, free of any UI toolkit: what the lists show, the checks before a button is enabled, report text. Shared by the desktop app and Vardir Bench (`crates/bench` at the repository root). |
+| `profileport-desktop` | `apps/desktop` | Slint UI (`ProfilePort` binary), a thin layer over `profileport-flow`. |
 
-Dependencies point one way: `package` ← `engine` ← `cli` / `desktop`. The
-apps call the engine directly; there is no service layer.
+Dependencies point one way: `package` ← `engine` ← `flow` ← `desktop`, and
+`engine` ← `cli`. The apps call the engine directly; there is no service
+layer.
 
 ## Commands
 
 ```sh
 cargo fmt --all -- --check                                                     # rustfmt.toml: max_width 120
 cargo clippy --workspace --exclude profileport-desktop --all-targets -- -D warnings
-cargo test --workspace --exclude profileport-desktop                           # package, engine, CLI
-cargo test -p profileport-desktop                                              # transfer.rs bridge tests
+cargo test --workspace --exclude profileport-desktop                           # package, engine, flow, CLI
+cargo test -p profileport-desktop                                              # desktop build check (its logic tests are in crates/flow)
 cargo clippy -p profileport-desktop --all-targets -- -D warnings               # not in CI; currently clean
-cargo clippy -p profileport-package -p profileport-engine -p profileport-cli -p profileport-desktop \
+cargo clippy -p profileport-package -p profileport-engine -p profileport-flow -p profileport-cli -p profileport-desktop \
   --features blake3/pure --target x86_64-pc-windows-msvc --all-targets -- -D warnings   # Windows code, from Linux
 cargo build --release -p profileport-cli
 scripts/unix-smoke.sh target/release/profileport-cli                           # Linux/macOS end to end
@@ -257,11 +259,14 @@ it a label in the CLI's `print_skips`.
   `prepare_backup` spawns its own thread (Argon2id is slow) and hands the
   `PreparedExport` back through the `Prepared` `Arc<Mutex>`. There is no
   cancellation of a running job; Cancel at code confirmation calls
-  `transfer::cancel`, which discards the empty package.
-- `transfer.rs` holds the logic that can be tested without a UI: preflight
-  checks (drive outside source), the cloud-target check, and default
-  options. Put new behaviour there with a `#[cfg(test)]` test, not in the
-  `main.rs` closures.
+  `transfer::cancel` (`profileport_flow`, imported as `transfer`), which
+  discards the empty package.
+- `crates/flow` (`profileport-flow`) holds the logic that can be tested
+  without a UI: preflight checks (drive outside source), the cloud-target
+  check, default options and the report text. Put new behaviour there with a
+  `#[cfg(test)]` test, not in the `main.rs` closures. Vardir Bench uses the
+  same crate for its profile-port screens (`crates/bench/src/profile_port.rs`
+  at the repository root), so a change here shows in both; build Bench too.
 - `ui/theme.slint` holds every colour, size and font token (`Theme.dark` is
   set from `PROFILEPORT_THEME=dark`). Use tokens, not literal colours.
   `components.slint` holds the shared pieces from the earlier prototype
@@ -270,7 +275,7 @@ it a label in the CLI's `print_skips`.
   `ResultCard`, `Callout`, `SpaceBar`) and uses Slint std-widgets for
   buttons, fields and checkboxes. Lists reach the UI as structs
   (`ProfileItem`, `DriveItem`, `BackupRow`) built in `main.rs` from
-  `transfer.rs` values.
+  `profileport-flow` values.
 - Windows builds link the C runtime statically (`.cargo/config.toml`,
   `+crt-static`), so the exes run on a fresh PC without the Visual C++
   Redistributable; CI checks the release exes import no VC runtime DLL.
