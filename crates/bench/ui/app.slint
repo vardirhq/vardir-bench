@@ -12,6 +12,8 @@ export struct Job {
 
 component HomePage inherits VerticalLayout {
     in property <[Job]> jobs;
+    // On Linux the cloner runs in place; on Windows the PC restarts from the stick.
+    in property <bool> host-linux;
     callback open(string);
 
     padding-top: 40px;
@@ -59,9 +61,11 @@ component HomePage inherits VerticalLayout {
         ToolTile {
             tool: "disk cloner";
             title: "Clone a drive";
-            description: "Restart this PC from the stick to clone drives or write disk images. Windows stays untouched.";
-            status: Status.warn;
-            status-text: "Needs a restart from the stick";
+            description: root.host-linux
+                ? "Clones drives and writes disk images. Can't clone the drive this PC is running from."
+                : "Restart this PC from the stick to clone drives or write disk images. Windows stays untouched.";
+            status: root.host-linux ? Status.ok : Status.warn;
+            status-text: root.host-linux ? "Runs on this PC · needs admin rights" : "Needs a restart from the stick";
             activated => { root.open("disk cloner"); }
         }
     }
@@ -149,6 +153,7 @@ export component AppWindow inherits Window {
 
     /// Where the stick is and how much room is left on it.
     in property <string> stick-detail;
+    in property <bool> host-linux: false;
     in property <[Job]> jobs;
     in-out property <string> page: "home";
 
@@ -161,6 +166,7 @@ export component AppWindow inherits Window {
         }
         if root.page == "home": HomePage {
             jobs: root.jobs;
+            host-linux: root.host-linux;
             open(tool) => { root.page = tool; }
         }
         if root.page != "home": ToolPlaceholder {

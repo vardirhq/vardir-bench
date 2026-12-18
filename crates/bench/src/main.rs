@@ -25,6 +25,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let stick = stick_dir();
 
     ui.global::<Theme>().set_dark(theme_is_dark());
+    ui.set_host_linux(cfg!(target_os = "linux"));
     ui.set_stick_detail(stick_detail(&stick).into());
     ui.set_jobs(ModelRc::from(Rc::new(VecModel::from(recent_jobs(&stick)))));
 
