@@ -92,18 +92,34 @@ pub fn run_cleanup_sync(
     package_names: Vec<String>,
     allow_launcher_packages: bool,
 ) -> Vec<CleanupResultRecord> {
+    run_cleanup(package_names, allow_launcher_packages).results
+}
+
+/// What a cleanup did, and the report it wrote, if it could.
+pub struct CleanupRun {
+    pub results: Vec<CleanupResultRecord>,
+    pub report_id: Option<String>,
+    pub device_label: String,
+}
+
+pub fn run_cleanup(package_names: Vec<String>, allow_launcher_packages: bool) -> CleanupRun {
     let adb = AdbRunner::detect();
     let active_serial = get_active_device_serial();
     let device_snapshot = load_device_snapshot(adb.as_ref(), active_serial.as_deref());
     let package_snapshot =
         load_package_snapshot(adb.as_ref(), device_snapshot.ready_serial.as_deref(), false);
-    let Some(adb) = adb else {
-        return vec![CleanupResultRecord {
-            message: "ADB is not available on this system.".to_string(),
+    let failed = |message: &str, device_label: String| CleanupRun {
+        results: vec![CleanupResultRecord {
+            message: message.to_string(),
             package_name: String::new(),
             rollback_guidance: None,
             success: false,
-        }];
+        }],
+        report_id: None,
+        device_label,
+    };
+    let Some(adb) = adb else {
+        return failed("ADB is not available on this system.", String::new());
     };
     let device_label = device_snapshot
         .current_device
@@ -111,12 +127,10 @@ pub fn run_cleanup_sync(
         .map(|device| format!("{} {}", device.manufacturer, device.model))
         .unwrap_or_else(|| "Unknown device".to_string());
     let Some(serial) = device_snapshot.ready_serial else {
-        return vec![CleanupResultRecord {
-            message: "No authorized Android device is ready for cleanup.".to_string(),
-            package_name: String::new(),
-            rollback_guidance: None,
-            success: false,
-        }];
+        return failed(
+            "No authorized Android device is ready for cleanup.",
+            device_label,
+        );
     };
 
     let installed_by_package = package_snapshot
@@ -193,27 +207,36 @@ pub fn run_cleanup_sync(
     let launcher_observations = results
         .iter()
         .filter_map(|result| {
-            installed_by_package.get(&result.package_name).and_then(|item| {
-                item.launcher_candidate.then(|| {
-                    format!(
-                        "{} was treated as launcher-related during cleanup review.",
-                        item.package_name
-                    )
+            installed_by_package
+                .get(&result.package_name)
+                .and_then(|item| {
+                    item.launcher_candidate.then(|| {
+                        format!(
+                            "{} was treated as launcher-related during cleanup review.",
+                            item.package_name
+                        )
+                    })
                 })
-            })
         })
         .collect();
 
-    write_cleanup_report(
+    let report_id = write_cleanup_report(
         after_snapshot.summary,
         package_snapshot.summary,
-        device_label,
+        device_label.clone(),
         launcher_observations,
-        results.iter().map(|item| item.package_name.clone()).collect(),
+        results
+            .iter()
+            .map(|item| item.package_name.clone())
+            .collect(),
         results.clone(),
     );
 
-    results
+    CleanupRun {
+        results,
+        report_id,
+        device_label,
+    }
 }
 
 pub fn get_cleanup_report_sync(report_id: String) -> Option<CleanupSessionReport> {

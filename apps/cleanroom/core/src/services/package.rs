@@ -412,11 +412,17 @@ fn load_package_artifact(
                 .find(|path| path.ends_with("/base.apk"))
         })?;
     let local_apk_path = ensure_cached_apk(adb, serial, package_name, &remote_apk_path).ok()?;
-    let apk = Apk::new(&local_apk_path).ok()?;
-    let label = apk.get_application_label();
-    let icon_data_url = apk
-        .get_application_icon()
-        .and_then(|icon_path| read_icon_data_url(&apk, &icon_path));
+    let read = Apk::new(&local_apk_path).ok().map(|apk| {
+        let label = apk.get_application_label();
+        let icon_data_url = apk
+            .get_application_icon()
+            .and_then(|icon_path| read_icon_data_url(&apk, &icon_path));
+        (label, icon_data_url)
+    });
+    // The customer's app is not kept: only its name and icon are, in the
+    // metadata cache.
+    let _ = fs::remove_file(&local_apk_path);
+    let (label, icon_data_url) = read?;
 
     Some(PackageArtifact {
         icon_data_url,
@@ -446,10 +452,10 @@ fn package_cache_dir() -> PathBuf {
     app_cache_root().join("package-metadata")
 }
 
-fn apk_cache_dir(serial: &str) -> PathBuf {
-    app_cache_root()
-        .join("apk-cache")
-        .join(sanitize_value(serial))
+/// APKs are pulled here, read and deleted straight away. Not named after the
+/// phone, so no serial number is written to disk.
+fn apk_cache_dir(_serial: &str) -> PathBuf {
+    app_cache_root().join("apk-pull")
 }
 
 fn sanitize_value(value: &str) -> String {

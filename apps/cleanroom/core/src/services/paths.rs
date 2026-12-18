@@ -23,12 +23,16 @@ pub fn data_root() -> PathBuf {
         return PathBuf::from(path).join("cleanroom");
     }
     if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".local").join("share").join("cleanroom");
+        return PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("cleanroom");
     }
     std::env::temp_dir().join("cleanroom")
 }
 
-/// Package labels, icons and pulled APKs, which can be rebuilt at any time.
+/// Package labels and icons, which can be rebuilt at any time. APKs are
+/// copied here only while their name and icon are read.
 pub fn cache_root() -> PathBuf {
     if let Some(root) = DATA_ROOT.get() {
         return root.join("cache");

@@ -1,0 +1,529 @@
+// Cleanroom in Bench: find junk apps on an Android phone over USB, remove the
+// ones the technician picks, and save a report for the customer. The logic is
+// the cleanroom-core crate; src/cleanroom.rs moves values between it and the
+// Clean global below.
+
+import {
+    Theme, Status, StatusText, Button, ButtonKind, Caption, SectionLabel,
+    Panel, Tag, ChoiceRow, CheckBox, Message, Working, ConfirmDanger, Tabs, Scroll,
+} from "@bench-ui";
+
+export struct PhoneItem {
+    title: string,
+    subtitle: string,
+    status: Status,
+    status-text: string,
+}
+
+export struct AppItem {
+    name: string,
+    package: string,
+    /// Why it was flagged, or empty.
+    reason: string,
+    tag: string,
+    status: Status,
+    status-text: string,
+    checked: bool,
+    /// Protected apps can't be picked.
+    locked: bool,
+}
+
+export struct ReportItem {
+    title: string,
+    subtitle: string,
+    summary: string,
+}
+
+/// Everything Cleanroom's screens show, and what they ask Rust to do.
+export global Clean {
+    /// 0 looking, 1 adb missing, 2 no phone, 3 phone not allowed yet,
+    /// 4 several phones, 5 scanning, 6 apps listed.
+    in property <int> stage: 0;
+    in property <string> stage-text;
+    in property <[PhoneItem]> phones;
+    in property <string> phone-title;
+    in property <string> phone-detail;
+
+    /// 0 flagged, 1 worth a look, 2 all apps, 3 reports.
+    in-out property <int> page: 0;
+    in-out property <bool> show-system: false;
+    in property <[AppItem]> apps;
+    in property <int> flagged-count;
+    in property <int> advisory-count;
+    in property <int> all-count;
+    in property <int> selected-count;
+    in property <string> selected-names;
+    in property <bool> selection-has-launcher: false;
+    in property <bool> reading-names: false;
+
+    in-out property <bool> confirming: false;
+    in-out property <bool> launcher-ok: false;
+
+    in property <bool> busy: false;
+    in-out property <bool> showing-result: false;
+    in property <bool> result-ok: true;
+    in property <string> result-title;
+    in property <string> result-text;
+    in property <string> result-items;
+    in property <bool> result-has-report: false;
+
+    in property <[ReportItem]> reports;
+    in-out property <int> report-index: -1;
+    /// Where the last PDF was saved, or why it couldn't be.
+    in-out property <string> saved-note;
+    in property <bool> saved-ok: true;
+
+    callback phone-clicked(int);
+    callback app-toggled(int);
+    callback show-changed;
+    /// The tab changed: list its apps.
+    callback page-changed;
+    callback select-flagged;
+    callback clear-selection;
+    callback remove-confirmed;
+    callback open-home-settings;
+    /// "en" or "no"; the report just written when `latest` is true.
+    callback save-report(string, bool);
+    callback open-reports-folder;
+    callback result-done;
+
+    out property <bool> locked: self.busy || self.confirming || self.showing-result;
+
+    public function go(p: int) {
+        if (!self.locked) {
+            self.page = p;
+            self.report-index = -1;
+            self.saved-note = "";
+            self.page-changed();
+        }
+    }
+}
+
+/// An app as a row with a box to tick. Protected apps show no box.
+component AppRow inherits Rectangle {
+    in property <AppItem> app;
+    callback toggled;
+
+    accessible-role: checkbox;
+    accessible-label: root.app.name;
+    accessible-description: root.app.package;
+    accessible-checkable: !root.app.locked;
+    accessible-checked: root.app.checked;
+    accessible-action-default => { if (!root.app.locked) { root.toggled(); } }
+    forward-focus: focus;
+
+    min-height: 56px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    background: root.app.checked ? Theme.accent-surface : Theme.surface;
+    border-color: root.app.checked ? Theme.accent
+        : touch.has-hover && !root.app.locked ? Theme.border-hover
+        : Theme.border;
+
+    focus := FocusScope {
+        enabled: !root.app.locked;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: !root.app.locked;
+        mouse-cursor: root.app.locked ? default : pointer;
+        clicked => { root.toggled(); }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-md + 3px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-top: Theme.space-3;
+        padding-bottom: Theme.space-3;
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-4;
+        spacing: Theme.space-4;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: Theme.radius-sm / 2;
+                border-width: root.app.locked ? 0 : 1px;
+                border-color: root.app.checked ? Theme.accent : Theme.border-control;
+                background: root.app.locked ? transparent : root.app.checked ? Theme.accent : Theme.raised;
+                if root.app.checked: Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 18;
+                    viewbox-height: 18;
+                    commands: "M 4.5 9.5 L 7.5 12.5 L 13.5 5.5";
+                    stroke: Theme.accent-ink;
+                    stroke-width: 2px;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.space-1;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                Text {
+                    text: root.app.name;
+                    font-weight: 500;
+                    color: root.app.locked ? Theme.text-dim : Theme.text;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    max-width: self.preferred-width;
+                }
+                if root.app.tag != "": VerticalLayout {
+                    alignment: center;
+                    Tag { text: root.app.tag; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Text {
+                text: root.app.package;
+                font-family: Theme.data-family;
+                font-size: Theme.data-size;
+                color: Theme.muted;
+                overflow: elide;
+            }
+            if root.app.reason != "": Text {
+                text: root.app.reason;
+                font-size: Theme.small-size;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+        }
+        if root.app.status-text != "": VerticalLayout {
+            alignment: center;
+            width: 120px;
+            StatusText { status: root.app.status; text: root.app.status-text; }
+        }
+    }
+}
+
+/// What to do before the apps can be listed: plug in, allow, choose.
+component ConnectPage inherits VerticalLayout {
+    spacing: Theme.space-4;
+
+    if Clean.stage == 0: Working { title: "Looking for a phone"; }
+    if Clean.stage == 1: Message {
+        status: Status.danger;
+        title: "adb is missing from the stick";
+        text: "Bench talks to phones through Google's adb. Put the platform-tools folder next to Bench on the stick, then open Cleanroom again.";
+    }
+    if Clean.stage == 2: Panel {
+        title: "Connect the phone";
+        description: Clean.stage-text;
+        Text {
+            text: "1. On the phone, open Settings › About phone and tap Build number seven times.\n2. In Settings › Developer options (under System on some phones), turn on USB debugging.\n3. Connect the phone with a cable that carries data, not only power.";
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                    opacity: 0.3 + 0.7 * abs(sin(360deg * animation-tick() / 2s));
+                }
+            }
+            Text {
+                text: "Waiting for a phone. It appears here by itself.";
+                color: Theme.muted;
+                font-size: Theme.small-size;
+            }
+        }
+    }
+    if Clean.stage == 3: Message {
+        status: Status.warn;
+        title: "Allow this PC on the phone";
+        text: "Unlock the phone and tap Allow on the \"Allow USB debugging?\" question. Leave \"Always allow from this computer\" unticked: the customer's phone shouldn't keep trusting your stick.";
+    }
+    if Clean.stage == 4: Panel {
+        title: "More than one phone is connected";
+        description: "Cleanroom works on one phone at a time. Choose it, or unplug the others.";
+        for p[i] in Clean.phones: ChoiceRow {
+            name: p.title;
+            id: p.subtitle;
+            status: p.status;
+            status-text: p.status-text;
+            clicked => { Clean.phone-clicked(i); }
+        }
+    }
+    if Clean.stage == 5: Working {
+        title: "Reading the apps on the phone";
+        current: Clean.phone-title;
+    }
+}
+
+component AppsPage inherits VerticalLayout {
+    spacing: Theme.space-2;
+    property <string> empty: Clean.page == 0 ? "Nothing flagged. No app on this phone matches Cleanroom's junk-app rules."
+        : Clean.page == 1 ? "Nothing else worth a look."
+        : "No apps listed.";
+
+    Text {
+        text: Clean.page == 0 ? "Apps that match known junk: fake cleaners, boosters, launchers and ad spam. Check each before removing it."
+            : Clean.page == 1 ? "Not known junk, but they show signs of it, such as aggressive notifications. Ask the customer before removing these."
+            : "Every app on the phone. Protected system apps can't be removed.";
+        color: Theme.text-dim;
+        wrap: word-wrap;
+    }
+    if Clean.page == 2: CheckBox {
+        text: "Show system apps";
+        checked <=> Clean.show-system;
+        toggled => { Clean.show-changed(); }
+    }
+    if Clean.reading-names: Text {
+        text: "Reading app names from the phone…";
+        font-size: Theme.small-size;
+        color: Theme.muted;
+    }
+    Rectangle { height: Theme.space-2; }
+    for app[i] in Clean.apps: AppRow {
+        app: app;
+        toggled => { Clean.app-toggled(i); }
+    }
+    if Clean.apps.length == 0: Text {
+        text: root.empty;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
+component ReportsPage inherits VerticalLayout {
+    spacing: Theme.space-2;
+    Text {
+        text: "Every cleanup writes a report on the stick. Save one as a PDF to print or send to the customer.";
+        color: Theme.text-dim;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.space-2; }
+    for r[i] in Clean.reports: ChoiceRow {
+        name: r.title;
+        id: r.subtitle;
+        side: r.summary;
+        selected: Clean.report-index == i;
+        clicked => {
+            Clean.report-index = i;
+            Clean.saved-note = "";
+        }
+    }
+    if Clean.reports.length == 0: Text {
+        text: "No reports yet.";
+        color: Theme.muted;
+    }
+    if Clean.reports.length > 0: HorizontalLayout {
+        padding-top: Theme.space-2;
+        spacing: Theme.space-2;
+        Button { text: "Open folder"; kind: ButtonKind.ghost; clicked => { Clean.open-reports-folder(); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: "Save PDF · Norsk";
+            enabled: Clean.report-index >= 0;
+            clicked => { Clean.save-report("no", false); }
+        }
+        Button {
+            text: "Save PDF · English";
+            kind: ButtonKind.primary;
+            enabled: Clean.report-index >= 0;
+            clicked => { Clean.save-report("en", false); }
+        }
+    }
+    if Clean.saved-note != "": Message {
+        status: Clean.saved-ok ? Status.ok : Status.warn;
+        text: Clean.saved-note;
+    }
+}
+
+component RemoveQuestion inherits ConfirmDanger {
+    title: Clean.selected-count == 1 ? "Remove 1 app from this phone?" : "Remove " + Clean.selected-count + " apps from this phone?";
+    text: Clean.selected-names;
+    Text {
+        text: "Removing an app over USB can't be undone here. If the customer needs one back, it has to be installed again from Play Store.";
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    if Clean.selection-has-launcher: Message {
+        status: Status.warn;
+        title: "A home screen app is among them";
+        text: "If it's the home screen the phone uses now, set another one first, or the phone may show no home screen.";
+        HorizontalLayout {
+            alignment: start;
+            Button { text: "Open Home settings on the phone"; small: true; clicked => { Clean.open-home-settings(); } }
+        }
+        CheckBox { text: "Another home screen is set, or this one isn't in use"; checked <=> Clean.launcher-ok; }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: end;
+        Button { text: "Cancel"; clicked => { Clean.confirming = false; } }
+        Button {
+            text: Clean.selected-count == 1 ? "Remove app" : "Remove " + Clean.selected-count + " apps";
+            kind: ButtonKind.danger;
+            enabled: !Clean.selection-has-launcher || Clean.launcher-ok;
+            clicked => { Clean.remove-confirmed(); }
+        }
+    }
+}
+
+component CleanupResult inherits Panel {
+    if Clean.busy: Working {
+        title: Clean.selected-count == 1 ? "Removing 1 app" : "Removing " + Clean.selected-count + " apps";
+        current: "Keep the phone connected and unlocked.";
+    }
+    if !Clean.busy: Message {
+        status: Clean.result-ok ? Status.ok : Status.warn;
+        title: Clean.result-title;
+        text: Clean.result-text;
+    }
+    if !Clean.busy && Clean.result-items != "": VerticalLayout {
+        spacing: Theme.space-2;
+        SectionLabel { text: "Not removed"; }
+        Text {
+            text: Clean.result-items;
+            font-family: Theme.data-family;
+            font-size: Theme.data-size;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+    }
+    if !Clean.busy && Clean.result-has-report: VerticalLayout {
+        spacing: Theme.space-2;
+        SectionLabel { text: "Report for the customer"; }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: start;
+            Button { text: "Save PDF · English"; clicked => { Clean.save-report("en", true); } }
+            Button { text: "Save PDF · Norsk"; clicked => { Clean.save-report("no", true); } }
+            Button { text: "Open folder"; kind: ButtonKind.ghost; clicked => { Clean.open-reports-folder(); } }
+        }
+        if Clean.saved-note != "": Text {
+            text: Clean.saved-note;
+            font-family: Theme.data-family;
+            font-size: Theme.data-size;
+            color: Clean.saved-ok ? Theme.text-dim : Theme.danger;
+            wrap: word-wrap;
+        }
+    }
+    if !Clean.busy: HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Done";
+            kind: ButtonKind.primary;
+            clicked => { Clean.result-done(); }
+        }
+    }
+}
+
+/// A centred column at most 880px wide.
+component Column inherits HorizontalLayout {
+    alignment: center;
+    padding-left: 48px;
+    padding-right: 48px;
+    VerticalLayout {
+        max-width: 880px;
+        preferred-width: 880px;
+        horizontal-stretch: 1;
+        spacing: Theme.space-4;
+        alignment: start;
+        @children
+    }
+}
+
+export component CleanroomPage inherits VerticalLayout {
+    property <bool> listed: Clean.stage == 6;
+
+    Column {
+        padding-top: Theme.space-8;
+        VerticalLayout {
+            spacing: Theme.space-1;
+            Text {
+                text: "Clean an Android phone";
+                font-size: Theme.display-size;
+                font-weight: Theme.display-weight;
+                color: Theme.text;
+            }
+            Text {
+                text: root.listed ? Clean.phone-title + " · " + Clean.phone-detail : "No phone ready";
+                font-family: Theme.data-family;
+                font-size: Theme.data-size;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        if root.listed: Tabs {
+            items: [
+                "Flagged · " + Clean.flagged-count,
+                "Worth a look · " + Clean.advisory-count,
+                "All apps · " + Clean.all-count,
+                "Reports",
+            ];
+            current: Clean.page;
+            enabled: !Clean.locked;
+            changed(i) => { Clean.go(i); }
+        }
+    }
+    Scroll {
+        vertical-stretch: 1;
+        Column {
+            padding-top: Theme.space-6;
+            padding-bottom: Theme.space-12;
+            if !root.listed && !Clean.showing-result: ConnectPage { }
+            if root.listed && !Clean.locked && Clean.page < 3: AppsPage { }
+            if root.listed && !Clean.locked && Clean.page == 3: ReportsPage { }
+            if Clean.confirming && !Clean.showing-result: RemoveQuestion { }
+            if Clean.showing-result: CleanupResult { }
+        }
+    }
+    // The selection stays in view however long the list is.
+    if root.listed && !Clean.locked && Clean.page < 3: Rectangle {
+        height: 72px;
+        background: Theme.surface;
+        Rectangle { y: 0; height: 1px; background: Theme.border; }
+        Column {
+            padding-top: Theme.space-4;
+            padding-bottom: Theme.space-4;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: Theme.space-2;
+                    Text {
+                        text: Clean.selected-count == 0 ? "No apps picked" : Clean.selected-count == 1 ? "1 app picked" : Clean.selected-count + " apps picked";
+                        color: Clean.selected-count == 0 ? Theme.muted : Theme.text;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if Clean.selected-count > 0: Button { text: "Clear"; kind: ButtonKind.ghost; clicked => { Clean.clear-selection(); } }
+                    if Clean.page == 0 && Clean.flagged-count > 0: Button { text: "Pick all flagged"; clicked => { Clean.select-flagged(); } }
+                    Button {
+                        text: "Remove…";
+                        kind: ButtonKind.primary;
+                        enabled: Clean.selected-count > 0;
+                        clicked => {
+                            Clean.launcher-ok = false;
+                            Clean.confirming = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

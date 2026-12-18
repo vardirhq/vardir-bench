@@ -96,7 +96,7 @@ pub fn write_cleanup_report(
     launcher_observations: Vec<String>,
     selected_packages: Vec<String>,
     results: Vec<CleanupResultRecord>,
-) {
+) -> Option<String> {
     let timestamp = current_timestamp();
     let id = format!("cleanup-{}", unix_millis());
     let success_count = results.iter().filter(|item| item.success).count();
@@ -119,19 +119,16 @@ pub fn write_cleanup_report(
     };
 
     let directory = reports_dir();
-    if fs::create_dir_all(&directory).is_err() {
-        return;
-    }
+    fs::create_dir_all(&directory).ok()?;
 
     let path = directory.join(format!("{id}.json"));
-    let Ok(contents) = serde_json::to_string_pretty(&report) else {
-        return;
-    };
-    let _ = fs::write(path, contents);
+    let contents = serde_json::to_string_pretty(&report).ok()?;
+    fs::write(path, contents).ok()?;
     let _ = fs::write(
         directory.join(format!("{id}.txt")),
         render_text_report(&report),
     );
+    Some(id)
 }
 
 fn reports_dir() -> PathBuf {
@@ -190,12 +187,13 @@ fn timestamp_format(
     language: PdfExportLanguage,
 ) -> Vec<time::format_description::BorrowedFormatItem<'static>> {
     match language {
-        PdfExportLanguage::En => time::format_description::parse(
+        PdfExportLanguage::En => time::format_description::parse_borrowed::<1>(
             "[month repr:short] [day padding:none], [year], [hour]:[minute]",
         )
         .unwrap(),
         PdfExportLanguage::No => {
-            time::format_description::parse("[day].[month].[year] [hour]:[minute]").unwrap()
+            time::format_description::parse_borrowed::<1>("[day].[month].[year] [hour]:[minute]")
+                .unwrap()
         }
     }
 }

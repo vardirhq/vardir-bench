@@ -4,12 +4,14 @@ use std::{
     sync::OnceLock,
 };
 
-use crate::{
-    models::settings::AdbStrategy,
-    services::settings::load_settings,
-};
+use crate::{models::settings::AdbStrategy, services::settings::load_settings};
 
 static BUNDLED_RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
+/// Where adb keeps its key, when the host app says. See [`set_adb_home`].
+static ADB_HOME: OnceLock<PathBuf> = OnceLock::new();
+
+/// The port adb's server listens on, unless `ANDROID_ADB_SERVER_PORT` says otherwise.
+const DEFAULT_SERVER_PORT: u16 = 5037;
 
 #[derive(Debug, Clone)]
 pub struct AdbRunner {
@@ -112,6 +114,11 @@ impl AdbRunner {
         }
     }
 
+    /// Stop the adb server, so nothing keeps running once the app is closed.
+    pub fn kill_server(&self) -> std::io::Result<String> {
+        self.run(&["kill-server"])
+    }
+
     pub fn start_activity(&self, serial: &str, action: &str) -> std::io::Result<String> {
         self.run(&["-s", serial, "shell", "am", "start", "-a", action])
     }
@@ -162,6 +169,25 @@ impl AdbRunner {
     }
 }
 
+/// Keep adb's key (`.android/adbkey`, which phones remember as "this
+/// computer") in `path/.android` instead of the PC user's home folder.
+/// adb has no setting of its own for this, so it is given `path` as its
+/// home folder. Only servers started after this call are affected: a server
+/// that was already running keeps its own key.
+pub fn set_adb_home(path: PathBuf) {
+    let _ = ADB_HOME.set(path);
+}
+
+/// Whether an adb server is listening on this PC, ours or anyone's.
+pub fn server_running() -> bool {
+    let port = std::env::var("ANDROID_ADB_SERVER_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(DEFAULT_SERVER_PORT);
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(300)).is_ok()
+}
+
 pub fn set_bundled_resource_dir(path: Option<PathBuf>) {
     if let Some(path) = path {
         let _ = BUNDLED_RESOURCE_DIR.set(path);
@@ -184,11 +210,11 @@ fn bundled_adb_candidates() -> Vec<PathBuf> {
         );
     }
 
+    // In development: apps/cleanroom/platform-tools.
     candidates.push(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
-            .join("src-tauri")
-            .join("resources")
+            .join("platform-tools")
             .join(platform_tools_subdir())
             .join(adb_binary_name()),
     );
@@ -262,6 +288,12 @@ fn is_working_adb_command(command_path: impl AsRef<Path>) -> bool {
 
 fn adb_command(command_path: impl AsRef<Path>) -> Command {
     let mut command = Command::new(command_path.as_ref());
+    if let Some(home) = ADB_HOME.get() {
+        command.env("HOME", home);
+        // adb on Windows reads the profile folder; not yet tried on Windows.
+        #[cfg(target_os = "windows")]
+        command.env("USERPROFILE", home);
+    }
     configure_adb_process(&mut command);
     command
 }

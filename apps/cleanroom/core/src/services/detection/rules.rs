@@ -97,15 +97,17 @@ impl DetectionRules {
             version: "missing".into(),
             rules: vec![],
         });
-        let known_bad_file = parse::<KnownBadPackageFile>(known_bad).unwrap_or(KnownBadPackageFile {
-            version: "missing".into(),
-            packages: vec![],
-        });
-        let whitelist_file = parse::<VendorWhitelistFile>(whitelist).unwrap_or(VendorWhitelistFile {
-            version: "missing".into(),
-            exact_packages: vec![],
-            package_prefixes: vec![],
-        });
+        let known_bad_file =
+            parse::<KnownBadPackageFile>(known_bad).unwrap_or(KnownBadPackageFile {
+                version: "missing".into(),
+                packages: vec![],
+            });
+        let whitelist_file =
+            parse::<VendorWhitelistFile>(whitelist).unwrap_or(VendorWhitelistFile {
+                version: "missing".into(),
+                exact_packages: vec![],
+                package_prefixes: vec![],
+            });
 
         Self {
             known_bad_packages: known_bad_file.packages,

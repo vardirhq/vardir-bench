@@ -103,8 +103,7 @@ pub fn classify_package(
         candidate_signal_count += 1;
     } else if launcher_candidate {
         reasons.push(
-            "Package appears launcher-capable and should be reviewed before removal."
-                .to_string(),
+            "Package appears launcher-capable and should be reviewed before removal.".to_string(),
         );
         signal_count += 1;
     }
