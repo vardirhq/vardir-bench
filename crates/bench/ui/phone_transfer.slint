@@ -1,5 +1,5 @@
-// phone-transfer in Bench: copy photos, videos and music from the customer's
-// old Android phone to the new one over USB, checking every file. The logic
+// phone-transfer in Bench: copy photos, videos, music, contacts and text
+// messages from the customer's old Android phone to the new one over USB. The logic
 // is the phonetransfer-core crate; src/phone_transfer.rs moves values between
 // it and the Move global below.
 
@@ -37,8 +37,18 @@ export global Move {
     in-out property <bool> copy-photos: true;
     in-out property <bool> copy-videos: true;
     in-out property <bool> copy-music: true;
-    /// "8.4 GB" for what is ticked.
-    in property <string> selected-size;
+    // Contacts and text messages, through the phone helper.
+    /// 0 counting, 1 counted, 2 not possible (extras-note says why).
+    in property <int> extras-state: 0;
+    in property <string> contacts-text;
+    in property <string> messages-text;
+    in property <bool> has-contacts;
+    in property <bool> has-messages;
+    in-out property <bool> copy-contacts: true;
+    in-out property <bool> copy-messages: true;
+    in property <string> extras-note;
+    /// "Copy 8.4 GB to the new phone", for what is ticked.
+    in property <string> button-text;
     in property <string> space-warning;
 
     // A running or finished transfer.
@@ -62,7 +72,8 @@ export global Move {
     callback done;
 
     out property <bool> chosen: self.from-index >= 0 && self.to-index >= 0 && self.from-index != self.to-index;
-    out property <bool> anything: (self.copy-photos && self.has-photos) || (self.copy-videos && self.has-videos) || (self.copy-music && self.has-music);
+    out property <bool> anything: (self.copy-photos && self.has-photos) || (self.copy-videos && self.has-videos) || (self.copy-music && self.has-music)
+        || (self.extras-state == 1 && ((self.copy-contacts && self.has-contacts) || (self.copy-messages && self.has-messages)));
     out property <string> from-title: self.from-index >= 0 && self.from-index < self.phones.length ? self.phones[self.from-index].title : "";
     out property <string> to-title: self.to-index >= 0 && self.to-index < self.phones.length ? self.phones[self.to-index].title : "";
 }
@@ -115,7 +126,7 @@ component SetupPage inherits VerticalLayout {
     if Move.phones.length >= 2: Panel {
         step: "1";
         title: "Old phone";
-        description: "The one the photos are on now. Nothing on it is changed.";
+        description: "The one the customer is moving from. Nothing on it is changed.";
         PhoneList { role: 0; }
     }
     if Move.phones.length >= 2: Panel {
@@ -147,8 +158,20 @@ component SetupPage inherits VerticalLayout {
             enabled: Move.has-music;
             toggled => { Move.selection-changed(); }
         }
-        if Move.scanned: Text {
-            text: "Contacts, messages and apps aren't copied here. They come across from the customer's Google account when the new phone is set up with it.";
+        if Move.scanned: CheckBox {
+            text: "Contacts · " + (Move.extras-state == 0 ? "counting…" : Move.contacts-text);
+            checked <=> Move.copy-contacts;
+            enabled: Move.extras-state == 1 && Move.has-contacts;
+            toggled => { Move.selection-changed(); }
+        }
+        if Move.scanned: CheckBox {
+            text: "Text messages · " + (Move.extras-state == 0 ? "counting…" : Move.messages-text);
+            checked <=> Move.copy-messages;
+            enabled: Move.extras-state == 1 && Move.has-messages;
+            toggled => { Move.selection-changed(); }
+        }
+        if Move.scanned && Move.extras-note != "": Text {
+            text: Move.extras-note;
             font-size: Theme.small-size;
             color: Theme.muted;
             wrap: word-wrap;
@@ -158,7 +181,7 @@ component SetupPage inherits VerticalLayout {
     if Move.chosen && Move.scanned: HorizontalLayout {
         alignment: end;
         Button {
-            text: Move.anything ? "Copy " + Move.selected-size + " to the new phone" : "Copy to the new phone";
+            text: Move.button-text;
             kind: ButtonKind.primary;
             enabled: Move.anything && Move.space-warning == "";
             clicked => { Move.start(); }
@@ -174,7 +197,7 @@ component TransferResult inherits Panel {
         fraction: Move.fraction;
     }
     if Move.busy: Text {
-        text: "Keep both phones connected and unlocked. Each file is checked on the new phone before the next one starts.";
+        text: "Keep both phones connected and unlocked. Contacts and messages go first; then each file is checked on the new phone before the next one starts.";
         color: Theme.text-dim;
         wrap: word-wrap;
     }
@@ -235,7 +258,7 @@ export component PhoneTransferPage inherits VerticalLayout {
                 color: Theme.text;
             }
             Text {
-                text: Move.chosen ? Move.from-title + " → " + Move.to-title : "Photos, videos and music, from one Android phone to another";
+                text: Move.chosen ? Move.from-title + " → " + Move.to-title : "Photos, videos, music, contacts and texts, from one Android phone to another";
                 font-family: Theme.data-family;
                 font-size: Theme.data-size;
                 color: Theme.muted;

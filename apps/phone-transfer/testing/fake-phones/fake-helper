@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""The phone helper, pretended: what the fake adb starts on `adb forward`.
+
+Speaks the helper's protocol on 127.0.0.1 for one pretend phone, from files
+next to it: <serial>.contacts.json (the export format), <serial>.synced.json
+({"com.google": 312}), <serial>.messages.json, and <serial>.smsapp (which app
+holds the SMS role). Prints its port, then serves until "bye" or two idle
+minutes.
+"""
+import json, os, socket, sys
+
+phone, serial = sys.argv[1], os.path.basename(sys.argv[1])
+PKG = "dev.madsens.phonetransfer.helper"
+
+def load(name, default):
+    try:
+        with open(f"{phone}.{name}") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+def save(name, value):
+    with open(f"{phone}.{name}", "w") as f:
+        json.dump(value, f, ensure_ascii=False, indent=1)
+
+def sms_app():
+    try:
+        return open(f"{phone}.smsapp").read().strip()
+    except FileNotFoundError:
+        return "com.google.android.apps.messaging"
+
+def name_of(c):
+    for r in c.get("rows", []):
+        if r.get("mime") == "vnd.android.cursor.item/name":
+            return r.get("data1", "").strip().lower()
+    return ""
+
+def handle(cmd, body):
+    if cmd == "hello":
+        return {"helper": 1, "sdk": 34, "sms_app": sms_app() == PKG}
+    if cmd == "counts":
+        return {"contacts": {"copy": len(load("contacts.json", [])), "elsewhere": load("synced.json", {})},
+                "messages": len(load("messages.json", []))}
+    if cmd == "export-contacts":
+        return {"contacts": load("contacts.json", [])}
+    if cmd == "export-messages":
+        return {"messages": load("messages.json", [])}
+    if cmd == "import-contacts":
+        have = load("contacts.json", [])
+        names = {name_of(c) for c in have}
+        added = already = 0
+        for c in json.loads(body)["contacts"]:
+            if name_of(c) in names:
+                already += 1
+            else:
+                have.append(c); names.add(name_of(c)); added += 1
+        save("contacts.json", have)
+        return {"added": added, "already": already, "failed": 0}
+    if cmd == "import-messages":
+        if sms_app() != PKG:
+            raise Refused("not-sms-app", "The helper is not the default SMS app.")
+        have = load("messages.json", [])
+        keys = {(m.get("type"), m.get("address"), m.get("date"), m.get("body")) for m in have}
+        added = already = 0
+        for m in json.loads(body)["messages"]:
+            k = (m.get("type"), m.get("address"), m.get("date"), m.get("body"))
+            if k in keys:
+                already += 1
+            else:
+                have.append(m); keys.add(k); added += 1
+        save("messages.json", have)
+        return {"added": added, "already": already, "failed": 0}
+    raise Refused("unknown", "Unknown command.")
+
+class Refused(Exception):
+    def __init__(self, code, message):
+        self.code, self.message = code, message
+
+server = socket.socket()
+server.bind(("127.0.0.1", 0))
+server.listen()
+server.settimeout(120)
+print(server.getsockname()[1], flush=True)
+sys.stdout.close()
+while True:
+    try:
+        conn, _ = server.accept()
+    except socket.timeout:
+        break
+    with conn:
+        f = conn.makefile("rb")
+        token, cmd, length = f.readline().decode().split()
+        body = f.read(int(length))
+        try:
+            if token != open(f"{phone}.token").read().strip():
+                raise Refused("bad-token", "Wrong session.")
+            out = b"" if cmd == "bye" else json.dumps(handle(cmd, body), ensure_ascii=False).encode()
+            conn.sendall(f"ok {len(out)}\n".encode() + out)
+        except Refused as e:
+            conn.sendall(f"error {e.code} {e.message}\n".encode())
+    if cmd == "bye":
+        break

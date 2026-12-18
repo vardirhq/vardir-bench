@@ -39,7 +39,7 @@ with a ticket number at most, never a customer's name.
 |---|---|
 | profile-port | In Bench. Its logic is `apps/profile-port/crates/flow`, shared with profile-port's own desktop app; Bench's screens are `crates/bench/ui/profile_port.slint` and `crates/bench/src/profile_port.rs`. |
 | cleanroom | In Bench. Its logic is `apps/cleanroom/core`; Bench's screens are `crates/bench/ui/cleanroom.slint` and `crates/bench/src/cleanroom.rs`. On the stick, `apps/cleanroom/platform-tools` goes next to Bench as `platform-tools/`. |
-| phone-transfer | In Bench: photos, videos and music from one Android phone to another. Its logic is `apps/phone-transfer/core`; Bench's screens are `crates/bench/ui/phone_transfer.slint` and `crates/bench/src/phone_transfer.rs`. Contacts, SMS, battery tests and iOS are still only in the old app under `apps/phone-transfer/apps`. |
+| phone-transfer | In Bench: photos, videos, music, contacts and text messages from one Android phone to another. Its logic is `apps/phone-transfer/core`; Bench's screens are `crates/bench/ui/phone_transfer.slint` and `crates/bench/src/phone_transfer.rs`. Contacts and messages go through a helper app installed for the transfer and removed after (`apps/phone-transfer/apps/helper-android`); on the stick, `apps/phone-transfer/helper/phone-helper.apk` goes in `helpers/`. Battery tests and iOS are still only in the old app under `apps/phone-transfer/apps`. |
 | disk cloner | Not yet: still its own app under `apps/`. |
 
 To try profile-port without a USB drive, point it at a folder:
@@ -67,4 +67,7 @@ cargo test -p bench -p bench-adb
 CARGO_FEATURE_PURE=1 cargo clippy -p bench --target x86_64-pc-windows-msvc -- -D warnings
 ```
 
-profile-port keeps its own checks; see `apps/profile-port/AGENTS.md`.
+profile-port keeps its own checks; see `apps/profile-port/AGENTS.md`. The
+phone engines test on their own (`cd apps/phone-transfer/core && cargo test`,
+likewise `apps/cleanroom/core`), and the Android helper builds with
+`apps/phone-transfer/apps/helper-android/scripts/build-apk.sh`.

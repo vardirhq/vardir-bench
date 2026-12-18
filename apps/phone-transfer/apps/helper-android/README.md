@@ -1,148 +1,72 @@
-# Portlune Helper (Android)
+# Bench phone helper (Android)
 
-This is the on-device helper app that the desktop wizard installs to access user data (contacts/media/SMS) and provide device-side actions.
+A small app that Bench installs on both phones for the length of a transfer,
+to copy contacts and text messages, which adb cannot reach by itself. Bench
+uninstalls it again afterwards. The built app is
+`apps/phone-transfer/helper/phone-helper.apk`; on the stick it goes in
+`helpers/phone-helper.apk` next to Bench.
 
-## Status
+## What it does
 
-Scaffolded app with:
-- Device diagnostics (model / Android version)
-- “Show IMEI” shortcut (opens dialer with `*#06#`)
-- Runtime permission requests for Contacts / Media / SMS
-- Basic item counts (best-effort; some counts require permissions)
-- “Copy diagnostics” to clipboard (JSON)
+- Exports the contacts kept only on the phone or its SIM, with their numbers,
+  e-mail addresses, addresses, notes, birthdays and photos. Contacts in an
+  account that syncs them (Google, Samsung, WhatsApp…) are counted but left
+  out: they come back when the customer signs in on the new phone, and copying
+  them too would double every one.
+- Exports text messages (SMS). Picture and group messages (MMS) are not copied.
+- Imports both on the new phone, skipping what is already there, so a second
+  run adds nothing twice.
+
+Writing text messages needs the phone's "default SMS app" role. Bench gives it
+to the helper (`cmd role` on Android 10 and later, the secure setting and
+`appops` before that) only for the import, then hands it back to the phone's
+own app. The helper has what Android requires of an SMS app; a text that
+arrives in those seconds is saved to the inbox.
+
+## How it is kept safe
+
+- **No internet permission.** Nothing it reads can leave the phone except
+  through the cable.
+- **Reachable only through adb.** It listens on the abstract socket
+  `@bench-phone-helper`, which Bench reaches with
+  `adb forward tcp:0 localabstract:bench-phone-helper`, and serves only
+  connections from adb itself (the shell user, or root). Other apps on the
+  phone are turned away before anything is read.
+- **A token for each session.** Bench starts the service with a fresh random
+  token (`--es token …`) and every request must carry it, which keeps other
+  programs on the PC away from the forwarded port.
+- **Started only by adb.** The service is exported only to holders of `DUMP`,
+  which the adb shell has and ordinary apps can't get.
+- **Leaves nothing behind.** It writes no files, has backups turned off, stops
+  itself after ten quiet minutes, and Bench uninstalls it when it is done.
+
+The protocol is described at the top of `Server.kt` and of
+`apps/phone-transfer/core/src/helper.rs`, Bench's side.
 
 ## Building
 
-You can build it locally **without Android Studio** using the Android SDK command-line tools + Gradle.
-
-### Android SDK setup (required)
-
-Gradle needs an Android SDK path. Provide it via either:
-- `ANDROID_HOME` env var, or
-- `apps/helper-android/local.properties` with `sdk.dir=...` (recommended).
-
-Example (Linux):
+Needs a JDK (17 or 21) and the Android SDK (`platforms;android-34`,
+`build-tools;34.0.0`):
 
 ```bash
-mkdir -p "$HOME/Android/Sdk"
-cat > apps/helper-android/local.properties <<EOF
-sdk.dir=$HOME/Android/Sdk
-EOF
+ANDROID_HOME=$HOME/Android/Sdk ./scripts/build-apk.sh
 ```
 
-Then install the SDK packages (requires the Android SDK “cmdline-tools” / `sdkmanager`):
+That builds the release app with R8 and copies it to
+`apps/phone-transfer/helper/phone-helper.apk`. It is signed with the build
+machine's debug key: the helper only lives on a phone for a minute, and Bench
+removes any older copy before installing, so the key does not matter.
+
+## Trying it on a phone or emulator
+
+`apps/phone-transfer/core/examples/helper_check.rs` installs the helper,
+adds three made-up contacts and one made-up text message, copies them back,
+and removes it. Use a test phone or an emulator, never a customer's:
 
 ```bash
-export ANDROID_HOME="$HOME/Android/Sdk"
-export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-
-sdkmanager --licenses
-sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+cd apps/phone-transfer/core && cargo run --example helper_check -- <serial>
 ```
 
-### Version pinning (so builds are reproducible)
-
-This project currently targets:
-- JDK: **17 or 21** (recommended baseline; Fedora 43 commonly ships 21)
-- Android Gradle Plugin: **8.5.2**
-- Kotlin: **1.9.25**
-- compileSdk / targetSdk: **34**
-- minSdk: **26**
-
-If you run into “works on my machine” issues, check these first.
-
-### JDK note (your failure mode)
-
-Newer JDKs can break older Gradle/AGP/Kotlin combinations.
-For example, running Gradle with **Java 25** can fail while compiling Kotlin build scripts.
-
-Use **JDK 17 or 21** for this repo unless you deliberately update Gradle + AGP + Kotlin together.
-
-Also make sure you don’t have `org.gradle.java.home` pointing at Java 25 in `apps/helper-android/gradle.properties` (it will override `JAVA_HOME`).
-
-### Option A: Use a Gradle wrapper (recommended)
-
-The wrapper is the best way to make this build consistent across machines.
-If `./gradlew` is not present yet, bootstrap it (needs internet) with:
-
-```bash
-cd apps/helper-android
-
-# Fedora/RHEL: install JDK 17 (package names vary by distro version)
-sudo dnf search openjdk | head
-sudo dnf install -y java-17-openjdk-devel || sudo dnf install -y java-21-openjdk-devel || sudo dnf install -y java-latest-openjdk-devel
-
-# Create wrapper scripts + gradle-wrapper.jar in this project:
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk bash ./scripts/bootstrap-wrapper.sh
-```
-
-Then you can build with:
-
-```bash
-cd apps/helper-android
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug
-```
-
-Or use the helper script:
-
-```bash
-bash apps/helper-android/scripts/build-debug-apk.sh
-```
-
-### Option B: Use system Gradle
-
-Install:
-- JDK 17
-- Android SDK (command-line tools)
-- Gradle 8.x compatible with the Android Gradle Plugin used by this project
-
-Set env vars (example):
-
-```bash
-export ANDROID_HOME="$HOME/Android/Sdk"
-export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-```
-
-Accept licenses + install SDK packages:
-
-```bash
-sdkmanager --licenses
-sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-```
-
-Build:
-
-```bash
-cd apps/helper-android
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk gradle :app:assembleDebug
-```
-
-### Install on a device (USB debug)
-
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-## Desktop dev (uses the helper APK)
-
-Once the APK is built, start the desktop app with `PHONE_TRANSFER_HELPER_APK` set:
-
-```bash
-bash apps/desktop/scripts/dev-with-helper.sh
-```
-
-
-### Avoid `sudo`
-
-Don’t run Gradle with `sudo`. It writes caches into `/root/.gradle`, can create permission problems, and makes builds non-reproducible.
-
-### Troubleshooting: it still says `25.0.1`
-
-That means Gradle is still running on Java 25 (usually because `JAVA_HOME` wasn’t set when you ran `./gradlew`).
-
-```bash
-cd apps/helper-android
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew --stop || true
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew -version
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :app:assembleDebug
-```
+It has been run on an Android 7.0 emulator (contacts with photos and
+non-English letters, text messages with the role handed over and back).
+Newer Android versions and real phones are not yet verified.

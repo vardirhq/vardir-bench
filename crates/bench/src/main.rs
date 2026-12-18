@@ -28,6 +28,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // adb, for every tool that talks to phones: from the stick, with its key
     // kept on the stick.
     bench_adb::set_platform_tools(stick.join("platform-tools"));
+    phonetransfer_core::helper::set_apk(stick.join("helpers").join("phone-helper.apk"));
     bench_adb::set_home(stick.join("bench-data").join("adb"));
     let _phone_watch = cleanroom::install(&ui, &stick);
     let _transfer_watch = phone_transfer::install(&ui, &stick);

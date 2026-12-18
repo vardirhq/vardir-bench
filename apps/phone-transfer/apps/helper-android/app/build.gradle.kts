@@ -11,13 +11,17 @@ android {
     applicationId = "dev.madsens.phonetransfer.helper"
     minSdk = 24
     targetSdk = 34
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = 2
+    versionName = "0.2.0"
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+      // The helper lives on a phone for a minute and is uninstalled again, so
+      // any key will do; Bench removes an older copy before installing.
+      signingConfig = signingConfigs.getByName("debug")
     }
   }
 
@@ -28,34 +32,4 @@ android {
   kotlinOptions {
     jvmTarget = "17"
   }
-
-  buildFeatures {
-    compose = true
-  }
-  composeOptions {
-    kotlinCompilerExtensionVersion = "1.5.15"
-  }
-
-  packaging {
-    resources {
-      excludes += "/META-INF/{AL2.0,LGPL2.1}"
-    }
-  }
-}
-
-dependencies {
-  val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
-  implementation(composeBom)
-  androidTestImplementation(composeBom)
-
-  implementation("androidx.core:core-ktx:1.13.1")
-  implementation("androidx.activity:activity-compose:1.9.3")
-  implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-
-  implementation("androidx.compose.ui:ui")
-  implementation("androidx.compose.ui:ui-tooling-preview")
-  implementation("androidx.compose.material3:material3:1.3.0")
-
-  debugImplementation("androidx.compose.ui:ui-tooling")
 }

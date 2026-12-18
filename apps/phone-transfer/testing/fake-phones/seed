@@ -15,4 +15,15 @@ head -c 1000 /dev/urandom > "$old/sdcard/DCIM/.thumbnails/1.jpg"
 head -c 1000 /dev/urandom > "$old/sdcard/Android/data/x/cache.jpg"
 head -c 1000 /dev/urandom > "$old/sdcard/DCIM/Camera/.trashed-1700000000-IMG_0.jpg"
 head -c 5000 /dev/urandom > "$new/sdcard/DCIM/Camera/IMG_202601.jpg"
+# Contacts and texts for the helper: three kept on the old phone only, 353 in
+# accounts that sync; the new phone already has one of the three.
+contact() { printf '{"starred":false,"rows":[{"mime":"vnd.android.cursor.item/name","data1":"%s"},{"mime":"vnd.android.cursor.item/phone_v2","data1":"%s","data2":"2"}]}' "$1" "$2"; }
+echo "[$(contact 'Bestemor' '+47 400 00 001'),$(contact 'Rørlegger Hansen' '400 00 002'),$(contact 'Dr. Lie' '22 00 00 03')]" > "$old.contacts.json"
+echo "[$(contact 'Bestemor' '+47 400 00 001')]" > "$new.contacts.json"
+echo '{"com.google": 312, "com.whatsapp": 41}' > "$old.synced.json"
+python3 -c '
+import json, sys
+msgs = [{"address": "+4740000001", "body": f"Melding {i}", "date": 1700000000000 + i * 60000, "type": 1 + i % 2, "read": True, "seen": True} for i in range(1240)]
+json.dump(msgs, open(sys.argv[1], "w"))' "$old.messages.json"
+echo "com.samsung.android.messaging" > "$old.smsapp"
 echo "Phones in $D"

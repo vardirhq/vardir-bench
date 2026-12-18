@@ -249,6 +249,11 @@ pub struct Adb {
 }
 
 impl Adb {
+    /// The adb at `path`, as given.
+    pub fn at(path: PathBuf) -> Adb {
+        Adb { path }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
