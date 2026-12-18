@@ -5,6 +5,9 @@
 //!
 //! Files pass through `bench-data/phone-transfer/staging` on the stick one at
 //! a time and are deleted as soon as they are checked on the new phone.
+//! Contacts and text messages go through a helper app installed on both
+//! phones for the moment (see `phonetransfer_core::helper`); they pass
+//! through memory only, never the stick.
 
 use std::{
     cell::RefCell,
@@ -18,7 +21,9 @@ use std::{
 };
 
 use phonetransfer_core::{
-    self as core, AdbPhone, DeviceState, Inventory, Kind, Note, PhoneInfo, Report,
+    self as core,
+    helper::{self, Added, Counts, Helper},
+    AdbPhone, DeviceState, Inventory, Kind, Note, PhoneInfo, Report,
 };
 use profileport_flow::human_bytes;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
@@ -48,6 +53,9 @@ struct State {
     inventory: Option<(String, Inventory)>,
     /// The new phone's free space.
     to_free: Option<u64>,
+    /// The old phone's contacts and messages, as the helper counted them, or
+    /// why it couldn't.
+    extras: Option<(String, Result<Counts, String>)>,
     stop: Arc<AtomicBool>,
 }
 
@@ -157,7 +165,10 @@ pub fn install(app: &AppWindow, stick: &Path) -> Timer {
             mv(&app).set_showing_result(false);
             // Look at the old phone again, so a second run starts from fresh counts.
             let state = shared();
-            state.borrow_mut().inventory = None;
+            let mut s = state.borrow_mut();
+            s.inventory = None;
+            s.extras = None;
+            drop(s);
             choice_changed(&app);
         });
     }
@@ -213,6 +224,7 @@ fn look(app: &AppWindow) {
             if !from_ok {
                 s.from = None;
                 s.inventory = None;
+                s.extras = None;
             }
             if !to_ok {
                 s.to = None;
@@ -295,6 +307,9 @@ fn choice_changed(app: &AppWindow) {
                 let inventory = core::inventory(&old).map_err(|e| e.to_string())?;
                 Ok((inventory, core::Phone::free_bytes(&new)))
             });
+        let read_ok = read.is_ok();
+        let weak2 = weak.clone();
+        let serial = from.clone();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(app) = weak.upgrade() else { return };
             let m = mv(&app);
@@ -311,7 +326,153 @@ fn choice_changed(app: &AppWindow) {
                 Err(e) => m.set_scan_error(format!("Couldn't read the old phone: {e}").into()),
             }
         });
+        if !read_ok {
+            return;
+        }
+        // Then contacts and messages, which take the helper.
+        let counts = count_extras(&serial);
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(app) = weak2.upgrade() else { return };
+            let state = shared();
+            let mut s = state.borrow_mut();
+            if s.from.as_deref() != Some(serial.as_str()) {
+                return;
+            }
+            s.extras = Some((serial, counts));
+            drop(s);
+            show_extras(&app);
+        });
     });
+}
+
+/// Install the helper on the old phone just long enough to count.
+fn count_extras(serial: &str) -> Result<Counts, String> {
+    let adb = bench_adb::locate().ok_or("adb is missing")?;
+    let apk = helper::locate_apk().ok_or(
+        "Bench's phone helper (helpers/phone-helper.apk) is missing from the stick, \
+         so contacts and text messages can't be copied.",
+    )?;
+    let h = Helper::start(&adb, serial, &apk).map_err(|e| helper_trouble("old", &e))?;
+    h.counts().map_err(|e| helper_trouble("old", &e))
+}
+
+/// Why the helper couldn't do its part, in words for the technician.
+fn helper_trouble(which: &str, e: &std::io::Error) -> String {
+    let text = e.to_string();
+    if text.contains("INSTALL_FAILED_USER_RESTRICTED") {
+        format!(
+            "The {which} phone didn't allow Bench's helper app. On Xiaomi phones, \
+             turn on \u{201c}Install via USB\u{201d} in Developer options, then reconnect."
+        )
+    } else if text.contains("INSTALL_FAILED_VERIFICATION_FAILURE")
+        || text.contains("INSTALL_FAILED_ABORTED")
+    {
+        format!(
+            "The {which} phone refused Bench's helper app. If it asked about the app on its \
+             screen, allow it and try again."
+        )
+    } else if text.contains("INSTALL_") {
+        format!(
+            "The {which} phone wouldn't install Bench's helper app ({}).",
+            short(&text)
+        )
+    } else {
+        format!(
+            "Bench's helper app didn't answer on the {which} phone ({}).",
+            short(&text)
+        )
+    }
+}
+
+/// The first line of an error, cut to a readable length.
+fn short(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    if line.chars().count() > 90 {
+        format!("{}…", line.chars().take(90).collect::<String>())
+    } else {
+        line.to_string()
+    }
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{} {many}", thousands(n))
+    }
+}
+
+/// "312 more are in the Google account and 41 in WhatsApp" for the note.
+fn elsewhere_text(elsewhere: &[(String, usize)]) -> String {
+    let parts: Vec<String> = elsewhere
+        .iter()
+        .map(|(t, n)| (helper::account_name(t), *n))
+        .enumerate()
+        .map(|(i, (name, n))| {
+            let n = thousands(n);
+            match (i, name.as_str()) {
+                (0, "Google") => format!("{n} more contacts are in the Google account"),
+                (0, _) => format!("{n} more contacts are in {name}"),
+                (_, "Google") => format!("{n} in the Google account"),
+                _ => format!("{n} in {name}"),
+            }
+        })
+        .collect();
+    match parts.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+fn show_extras(app: &AppWindow) {
+    let state = shared();
+    let s = state.borrow();
+    let m = mv(app);
+    match &s.extras {
+        None => {
+            m.set_extras_state(0);
+            m.set_extras_note("".into());
+        }
+        Some((_, Err(why))) => {
+            m.set_extras_state(2);
+            m.set_contacts_text("not available".into());
+            m.set_messages_text("not available".into());
+            m.set_has_contacts(false);
+            m.set_has_messages(false);
+            m.set_copy_contacts(false);
+            m.set_copy_messages(false);
+            m.set_extras_note(why.as_str().into());
+        }
+        Some((_, Ok(c))) => {
+            m.set_extras_state(1);
+            m.set_contacts_text(if c.contacts == 0 {
+                "none kept only on the phone".into()
+            } else {
+                format!("{} kept on the phone", thousands(c.contacts)).into()
+            });
+            m.set_messages_text(if c.messages == 0 {
+                "none".into()
+            } else {
+                plural(c.messages, "message", "messages").into()
+            });
+            m.set_has_contacts(c.contacts > 0);
+            m.set_has_messages(c.messages > 0);
+            m.set_copy_contacts(c.contacts > 0);
+            m.set_copy_messages(c.messages > 0);
+            let mut note = Vec::new();
+            if !c.contacts_elsewhere.is_empty() {
+                note.push(format!(
+                    "{}; those come back when the customer signs in on the new phone.",
+                    elsewhere_text(&c.contacts_elsewhere)
+                ));
+            }
+            note.push("Apps and picture messages (MMS) aren't copied.".into());
+            m.set_extras_note(note.join(" ").into());
+        }
+    }
+    drop(s);
+    show_selection(app, &state.borrow());
 }
 
 fn files_text(count: usize, bytes: u64) -> String {
@@ -343,11 +504,21 @@ fn show_inventory(app: &AppWindow) {
     m.set_photos_text(files_text(inv.count(Kind::Photos), inv.bytes(Kind::Photos)).into());
     m.set_videos_text(files_text(inv.count(Kind::Videos), inv.bytes(Kind::Videos)).into());
     m.set_music_text(files_text(inv.count(Kind::Music), inv.bytes(Kind::Music)).into());
-    m.set_has_photos(inv.count(Kind::Photos) > 0);
-    m.set_has_videos(inv.count(Kind::Videos) > 0);
-    m.set_has_music(inv.count(Kind::Music) > 0);
+    // Ticked when there is something; a greyed-out tick would read as "will be copied".
+    let (photos, videos, music) = (
+        inv.count(Kind::Photos) > 0,
+        inv.count(Kind::Videos) > 0,
+        inv.count(Kind::Music) > 0,
+    );
+    m.set_has_photos(photos);
+    m.set_has_videos(videos);
+    m.set_has_music(music);
+    m.set_copy_photos(photos);
+    m.set_copy_videos(videos);
+    m.set_copy_music(music);
     m.set_scanned(true);
-    show_selection(app, &s);
+    drop(s);
+    show_extras(app);
 }
 
 fn chosen_kinds(app: &AppWindow) -> Vec<Kind> {
@@ -362,11 +533,33 @@ fn chosen_kinds(app: &AppWindow) -> Vec<Kind> {
     .collect()
 }
 
+/// Whether contacts and messages are ticked and there are some to copy.
+fn extras_chosen(app: &AppWindow, s: &State) -> (bool, bool) {
+    let m = mv(app);
+    match &s.extras {
+        Some((_, Ok(c))) => (
+            m.get_copy_contacts() && c.contacts > 0,
+            m.get_copy_messages() && c.messages > 0,
+        ),
+        _ => (false, false),
+    }
+}
+
 fn show_selection(app: &AppWindow, s: &State) {
     let Some((_, inv)) = &s.inventory else { return };
     let bytes: u64 = chosen_kinds(app).into_iter().map(|k| inv.bytes(k)).sum();
     let m = mv(app);
-    m.set_selected_size(human_bytes(bytes).into());
+    let extras = extras_chosen(app, s);
+    let what = match (bytes > 0, extras.0 || extras.1) {
+        (true, _) => format!("Copy {} to the new phone", human_bytes(bytes)),
+        (false, true) => match extras {
+            (true, true) => "Copy contacts and messages".into(),
+            (true, false) => "Copy contacts".into(),
+            _ => "Copy text messages".into(),
+        },
+        (false, false) => "Copy to the new phone".into(),
+    };
+    m.set_button_text(what.into());
     // Files already on the new phone take no room, so this is cautious.
     m.set_space_warning(match s.to_free {
         Some(free) if free < bytes => format!(
@@ -401,6 +594,7 @@ fn start(app: &AppWindow, stick: &Rc<Path>, staging: &Path) {
             .map_or_else(String::new, |p| p.title.clone())
     };
     let (from_title, to_title) = (title(&from), title(&to));
+    let (want_contacts, want_messages) = extras_chosen(app, &s);
     s.stop.store(false, Ordering::SeqCst);
     let stop = s.stop.clone();
     drop(s);
@@ -422,12 +616,25 @@ fn start(app: &AppWindow, stick: &Rc<Path>, staging: &Path) {
         let Some(adb) = bench_adb::locate() else {
             return;
         };
+        let started = Instant::now();
+        let say = |stats: &str| {
+            let (weak, stats) = (weak.clone(), stats.to_string());
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(app) = weak.upgrade() {
+                    let m = mv(&app);
+                    m.set_stats(stats.into());
+                    m.set_current("".into());
+                    m.set_fraction(-1.0);
+                }
+            });
+        };
+        let extras = copy_extras(&adb, &from, &to, want_contacts, want_messages, &stop, say);
         let old = AdbPhone {
             adb: adb.clone(),
             serial: from,
         };
         let new = AdbPhone { adb, serial: to };
-        let started = Instant::now();
+        let had_files = !files.is_empty();
         let mut last_shown = Instant::now() - Duration::from_secs(1);
         let progress_weak = weak.clone();
         let report = core::transfer(&old, &new, &files, &staging, &stop, |p| {
@@ -462,20 +669,29 @@ fn start(app: &AppWindow, stick: &Rc<Path>, staging: &Path) {
         let took = started.elapsed();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(app) = weak.upgrade() else { return };
-            show_report(&app, &report, took);
-            let (outcome, text) = log_outcome(&report);
+            show_report(&app, &report, &extras, had_files, took);
+            let (outcome, text) = log_outcome(&report, &extras);
+            // What is on the new phone now, whether copied this time or before.
+            let mut detail = Vec::new();
+            if had_files {
+                detail.push(plural(
+                    Report::total(&report.copied) + Report::total(&report.already_there),
+                    "file",
+                    "files",
+                ));
+            }
+            if let Some(Ok(a)) = &extras.contacts {
+                detail.push(plural(a.added + a.already, "contact", "contacts"));
+            }
+            if let Some(Ok(a)) = &extras.messages {
+                detail.push(plural(a.added + a.already, "message", "messages"));
+            }
+            detail.push(jobs::now_utc());
             let _ = jobs::append(
                 &stick,
                 &JobRecord {
                     title: format!("Moved to a new phone · {from_title} → {to_title}"),
-                    // Files on the new phone and checked, whether copied now or before.
-                    detail: format!(
-                        "{} files · {}",
-                        thousands(
-                            Report::total(&report.copied) + Report::total(&report.already_there)
-                        ),
-                        jobs::now_utc()
-                    ),
+                    detail: detail.join(" · "),
                     outcome,
                     outcome_text: text,
                 },
@@ -485,12 +701,109 @@ fn start(app: &AppWindow, stick: &Rc<Path>, staging: &Path) {
     });
 }
 
-fn log_outcome(r: &Report) -> (LogOutcome, String) {
+/// How contacts and messages went; None for what wasn't ticked.
+#[derive(Default)]
+struct Extras {
+    contacts: Option<Result<Added, String>>,
+    messages: Option<Result<Added, String>>,
+    /// The new phone's own SMS app, if the helper couldn't hand its role back.
+    sms_app_left: Option<String>,
+}
+
+impl Extras {
+    fn ok(&self) -> bool {
+        let fine = |r: &Option<Result<Added, String>>| {
+            r.as_ref()
+                .is_none_or(|r| r.as_ref().is_ok_and(|a| a.failed == 0))
+        };
+        fine(&self.contacts) && fine(&self.messages) && self.sms_app_left.is_none()
+    }
+
+    fn any(&self) -> bool {
+        self.contacts.is_some() || self.messages.is_some()
+    }
+}
+
+/// Contacts, then messages: exported by the helper on the old phone and
+/// handed straight to the helper on the new one. Both helpers are removed
+/// before this returns.
+fn copy_extras(
+    adb: &core::Adb,
+    from: &str,
+    to: &str,
+    contacts: bool,
+    messages: bool,
+    stop: &AtomicBool,
+    say: impl Fn(&str),
+) -> Extras {
+    let mut out = Extras::default();
+    if !contacts && !messages {
+        return out;
+    }
+    let fail = |out: &mut Extras, why: String| {
+        if contacts {
+            out.contacts = Some(Err(why.clone()));
+        }
+        if messages {
+            out.messages = Some(Err(why));
+        }
+    };
+    let Some(apk) = helper::locate_apk() else {
+        fail(
+            &mut out,
+            "Bench's phone helper is missing from the stick.".into(),
+        );
+        return out;
+    };
+    say("Getting both phones ready for contacts and messages");
+    let old = match Helper::start(adb, from, &apk) {
+        Ok(h) => h,
+        Err(e) => {
+            fail(&mut out, helper_trouble("old", &e));
+            return out;
+        }
+    };
+    let mut new = match Helper::start(adb, to, &apk) {
+        Ok(h) => h,
+        Err(e) => {
+            fail(&mut out, helper_trouble("new", &e));
+            return out;
+        }
+    };
+    if contacts {
+        say("Copying contacts");
+        out.contacts = Some(
+            old.export_contacts()
+                .and_then(|c| new.import_contacts(&c))
+                .map_err(|e| helper_trouble("new", &e)),
+        );
+    }
+    if messages && !stop.load(Ordering::SeqCst) {
+        say("Copying text messages");
+        out.messages = Some(
+            old.export_messages()
+                .and_then(|m| new.import_messages(&m))
+                .map_err(|e| match helper::refusal_code(&e) {
+                    Some("not-sms-app") => "The new phone didn't let Bench write text messages. \
+                                            Some phones only allow it after the setup wizard is finished."
+                        .to_string(),
+                    _ => helper_trouble("new", &e),
+                }),
+        );
+    }
+    out.sms_app_left = new.sms_app_to_restore().map(str::to_string);
+    drop((old, new));
+    out
+}
+
+fn log_outcome(r: &Report, extras: &Extras) -> (LogOutcome, String) {
     let failed = Report::total(&r.failed);
-    if r.complete() {
+    if r.complete() && extras.ok() {
         (LogOutcome::Ok, "All checked".into())
     } else if r.stopped && failed == 0 {
         (LogOutcome::Warn, "Stopped".into())
+    } else if r.complete() {
+        (LogOutcome::Warn, "Some not copied".into())
     } else if Report::total(&r.copied) + Report::total(&r.already_there) == 0 {
         (LogOutcome::Failed, "Nothing copied".into())
     } else {
@@ -501,7 +814,40 @@ fn log_outcome(r: &Report) -> (LogOutcome, String) {
     }
 }
 
-fn show_report(app: &AppWindow, r: &Report, took: Duration) {
+/// "24 contacts copied, 3 were already there." and the like.
+fn extras_sentence(what: (&str, &str), result: &Option<Result<Added, String>>) -> Option<String> {
+    let (one, many) = what;
+    Some(match result.as_ref()? {
+        Err(why) => format!("{} weren't copied. {why}", capitalized(many)),
+        Ok(a) => {
+            let mut t = if a.added == 0 && a.already > 0 {
+                format!(
+                    "All {} were already on the new phone.",
+                    plural(a.already, one, many)
+                )
+            } else {
+                let mut t = format!("{} copied", capitalized(&plural(a.added, one, many)));
+                if a.already > 0 {
+                    t.push_str(&format!("; {} already there", thousands(a.already)));
+                }
+                t + "."
+            };
+            if a.failed > 0 {
+                t.push_str(&format!(" {} couldn't be saved.", thousands(a.failed)));
+            }
+            t
+        }
+    })
+}
+
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+fn show_report(app: &AppWindow, r: &Report, extras: &Extras, had_files: bool, took: Duration) {
     let m = mv(app);
     m.set_busy(false);
     let (copied, there, failed) = (
@@ -517,8 +863,20 @@ fn show_report(app: &AppWindow, r: &Report, took: Duration) {
         }
     };
 
-    let title = if r.stopped {
+    let title = if r.stopped && !had_files {
+        "Stopped".to_string()
+    } else if r.stopped {
         format!("Stopped after {}", files(copied + there + failed))
+    } else if extras.any() && !had_files && extras.ok() {
+        match (&extras.contacts, &extras.messages) {
+            (Some(_), Some(_)) => "Contacts and messages copied".into(),
+            (Some(_), None) => "Contacts copied".into(),
+            _ => "Text messages copied".into(),
+        }
+    } else if extras.any() && r.complete() && extras.ok() {
+        "Everything is on the new phone".into()
+    } else if extras.any() && !extras.ok() {
+        "Not everything was copied".into()
     } else if copied == 0 && failed == 0 && there > 0 {
         format!("All {} were already on the new phone", files(there))
     } else if failed == 0 {
@@ -561,6 +919,17 @@ fn show_report(app: &AppWindow, r: &Report, took: Duration) {
             thousands(there)
         ));
     }
+    text.extend(extras_sentence(("contact", "contacts"), &extras.contacts));
+    text.extend(extras_sentence(
+        ("text message", "text messages"),
+        &extras.messages,
+    ));
+    if let Some(app_id) = &extras.sms_app_left {
+        text.push(format!(
+            "The new phone's messaging app ({app_id}) didn't get its place back: \
+             open Settings › Apps › Default apps › SMS app on the new phone and choose it."
+        ));
+    }
     if r.stopped {
         text.push("Start again to carry on: what's already copied is skipped.".into());
     }
@@ -578,7 +947,7 @@ fn show_report(app: &AppWindow, r: &Report, took: Duration) {
         })
         .collect();
 
-    m.set_result_ok(r.complete());
+    m.set_result_ok(r.complete() && extras.ok());
     m.set_result_title(title.into());
     m.set_result_text(text.join(" ").into());
     m.set_result_items(items.join("\n").into());
@@ -610,13 +979,47 @@ mod tests {
     fn the_job_log_says_how_it_ended() {
         let mut r = Report::default();
         r.copied.insert(Kind::Photos, 3);
-        assert_eq!(log_outcome(&r).0, LogOutcome::Ok);
+        let none = Extras::default();
+        assert_eq!(log_outcome(&r, &none).0, LogOutcome::Ok);
+        let refused = Extras {
+            messages: Some(Err("no".into())),
+            ..Extras::default()
+        };
+        assert_eq!(log_outcome(&r, &refused).1, "Some not copied");
         r.failed.insert(Kind::Videos, 1);
-        assert_eq!(log_outcome(&r).1, "1 not copied");
+        assert_eq!(log_outcome(&r, &none).1, "1 not copied");
         let stopped = Report {
             stopped: true,
             ..Report::default()
         };
-        assert_eq!(log_outcome(&stopped).1, "Stopped");
+        assert_eq!(log_outcome(&stopped, &none).1, "Stopped");
+    }
+
+    #[test]
+    fn contacts_and_messages_read_naturally() {
+        let done = |added, already| {
+            Some(Ok(Added {
+                added,
+                already,
+                failed: 0,
+            }))
+        };
+        assert_eq!(
+            extras_sentence(("contact", "contacts"), &done(2, 1)).unwrap(),
+            "2 contacts copied; 1 already there."
+        );
+        assert_eq!(
+            extras_sentence(("contact", "contacts"), &done(0, 3)).unwrap(),
+            "All 3 contacts were already on the new phone."
+        );
+        assert_eq!(
+            extras_sentence(("text message", "text messages"), &done(1, 0)).unwrap(),
+            "1 text message copied."
+        );
+        assert_eq!(extras_sentence(("contact", "contacts"), &None), None);
+        assert_eq!(
+            elsewhere_text(&[("com.google".into(), 312), ("com.whatsapp".into(), 41)]),
+            "312 more contacts are in the Google account and 41 in WhatsApp"
+        );
     }
 }

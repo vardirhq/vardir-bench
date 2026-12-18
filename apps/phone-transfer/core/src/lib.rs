@@ -23,6 +23,8 @@ use sha2::{Digest, Sha256};
 
 pub use bench_adb::{Adb, DeviceState};
 
+pub mod helper;
+
 /// Where shared storage starts on every phone.
 const STORAGE: &str = "/sdcard/";
 

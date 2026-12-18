@@ -4,6 +4,10 @@
 # $D/phones/<serial>.props holds "maker|model|android". Run ./seed first.
 # A file $D/phones/<serial>.state containing "unauthorized" makes that phone
 # wait for "Allow USB debugging". FAKE_SLOW=0.2 slows each copy down.
+# The phone helper is pretended by ../../fake-helper, started on "forward";
+# a file $D/phones/<serial>.nohelper makes installing it fail (as a Xiaomi
+# phone does with "Install via USB" off), and <serial>.norole makes the phone
+# ignore handing the SMS role to it.
 D=${FAKE_DIR:-${TMPDIR:-/tmp}/phone-transfer-fake-phones}
 echo "$*" >> "$D/calls.log"
 serial=""
@@ -27,7 +31,16 @@ case "$1" in
       "'getprop' 'ro.product.manufacturer'") echo "$maker";;
       "'getprop' 'ro.product.model'") echo "$model";;
       "'getprop' 'ro.build.version.release'") echo "$android";;
+      "'getprop' 'ro.build.version.sdk'") echo $((android + 20));;
       "'getprop' "*) echo;;
+      "'am' 'start-foreground-service' "*)
+        t=${line##*\'token\' \'}; echo "${t%\'}" > "$D/phones/$serial.token"
+        echo "Starting service: Intent";;
+      "'cmd' 'role' 'get-role-holders' "*)
+        cat "$D/phones/$serial.smsapp" 2>/dev/null || echo com.google.android.apps.messaging;;
+      "'cmd' 'role' 'add-role-holder' "*)
+        [ -f "$D/phones/$serial.norole" ] && exit 0
+        p=${line##* \'}; echo "${p%\'}" > "$D/phones/$serial.smsapp";;
       "'df' "*) free=$(cat "$D/phones/$serial.free" 2>/dev/null || echo 50000000)
               echo "Filesystem 1K-blocks Used Available Use% Mounted on"
               echo "/dev/fuse 120000000 1 $free 1% /storage/emulated";;
@@ -37,5 +50,17 @@ case "$1" in
     esac;;
   pull) [ "$2" = "-a" ] && shift; cp -p "$(map "$2")" "$3";;
   push) sleep "${FAKE_SLOW:-0}"; cp -p "$2" "$(map "$3")";;
+  install)
+    if [ -f "$D/phones/$serial.nohelper" ]; then
+      echo "adb: failed to install: INSTALL_FAILED_USER_RESTRICTED: Install canceled by user" >&2; exit 1
+    fi
+    touch "$D/phones/$serial.helper"; echo "Success";;
+  uninstall) rm -f "$D/phones/$serial.helper"; echo "Success";;
+  forward)
+    if [ "$2" = "--remove" ]; then exit 0; fi
+    helper="$(dirname "$0")/../../fake-helper"
+    nohup "$helper" "$D/phones/$serial" > "$D/$serial.port" 2>>"$D/helper.log" &
+    for _ in $(seq 50); do [ -s "$D/$serial.port" ] && break; sleep 0.1; done
+    cat "$D/$serial.port";;
   *) exit 0;;
 esac

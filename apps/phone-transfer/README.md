@@ -1,12 +1,15 @@
-> **In Vardir Bench.** Photos, videos and music from one Android phone to
-> another now run inside Bench, from the technician's stick. The engine is
-> `core` (`phonetransfer-core`, Rust, no UI); Bench's screens are
-> `crates/bench/ui/phone_transfer.slint` and `crates/bench/src/phone_transfer.rs`.
-> `testing/fake-phones` has two pretend phones for trying it without any.
+> **In Vardir Bench.** Photos, videos, music, contacts and text messages from
+> one Android phone to another now run inside Bench, from the technician's
+> stick. The engine is `core` (`phonetransfer-core`, Rust, no UI); Bench's
+> screens are `crates/bench/ui/phone_transfer.slint` and
+> `crates/bench/src/phone_transfer.rs`. Contacts and messages go through the
+> helper app in `apps/helper-android`, rewritten for Bench (see its README);
+> the built app is `helper/phone-helper.apk`. `testing/fake-phones` has two
+> pretend phones, helper included, for trying it without any.
 >
-> Still only in the desktop app below: contacts and SMS (they need the helper
-> app, which is not built here and is still named `com.example.…`), backups to
-> a folder, battery and charging tests, and iOS.
+> Still only in the desktop app below: backups to a folder, battery and
+> charging tests, and iOS. The desktop app spoke to the old helper over HTTP
+> and does not work with the new one.
 
 # phone-transfer
 

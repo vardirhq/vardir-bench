@@ -3850,6 +3850,8 @@ name = "phonetransfer-core"
 version = "0.1.0"
 dependencies = [
  "bench-adb",
+ "getrandom 0.2.17",
+ "serde_json",
  "sha2 0.10.9",
 ]
 
