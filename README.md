@@ -16,3 +16,18 @@ The disk cloner's history here leaves out a Rust dependency cache, package build
 ## Status
 
 The apps still build the way they did in their own repositories: see each app's README. Their CI workflows under `apps/*/.github/` don't run from here yet; they move to the root once the shared build is set up.
+
+## Building Bench
+
+Bench is one Rust program with a Slint interface (`crates/bench`), sharing
+design parts from `crates/bench-ui`. The colours, spacing and type come from
+`design/tokens.json`.
+
+```sh
+cargo run -p bench                 # run it (add --theme light for the light theme)
+cargo xtask tokens                 # regenerate crates/bench-ui/ui/theme.slint after editing tokens.json
+cargo xtask tokens --check         # fail if theme.slint is out of date (for CI)
+```
+
+Bench reads recent jobs from `bench-data/jobs.jsonl` next to the program, so
+everything stays on the stick.

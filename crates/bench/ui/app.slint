@@ -1,0 +1,171 @@
+import { Theme, Motion, Status, AppHeader, ToolTile, SectionLabel, StatusText, Button, ButtonKind, Caption } from "@bench-ui";
+
+export { Theme, Motion }
+
+/// One finished job, read from the stick's job log.
+export struct Job {
+    title: string,
+    detail: string,
+    outcome: Status,
+    outcome-text: string,
+}
+
+component HomePage inherits VerticalLayout {
+    in property <[Job]> jobs;
+    callback open(string);
+
+    padding-top: 40px;
+    padding-bottom: 32px;
+    padding-left: 48px;
+    padding-right: 48px;
+    spacing: 28px;
+
+    VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: "Choose a tool";
+            font-size: Theme.display-size;
+            font-weight: Theme.display-weight;
+            letter-spacing: -0.28px;
+            color: Theme.text;
+            accessible-role: text;
+        }
+        Text {
+            text: "Everything runs from this stick. Nothing is installed on this PC.";
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+    }
+
+    // Three tools side by side, equal widths whatever their text.
+    HorizontalLayout {
+        spacing: 16px;
+        ToolTile {
+            tool: "profile-port";
+            title: "Move a user to a new PC";
+            description: "Copies files and settings onto this stick, then onto the new PC, and checks every file.";
+            status: Status.ok;
+            status-text: "Runs on this PC";
+            activated => { root.open("profile-port"); }
+        }
+        ToolTile {
+            tool: "cleanroom";
+            title: "Clean an Android phone";
+            description: "Finds junk apps over USB, removes the ones you pick, and writes a report for the customer.";
+            status: Status.ok;
+            status-text: "Runs on this PC · phone over USB";
+            activated => { root.open("cleanroom"); }
+        }
+        ToolTile {
+            tool: "disk cloner";
+            title: "Clone a drive";
+            description: "Restart this PC from the stick to clone drives or write disk images. Windows stays untouched.";
+            status: Status.warn;
+            status-text: "Needs a restart from the stick";
+            activated => { root.open("disk cloner"); }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 10px;
+        SectionLabel { text: "Last jobs on this stick"; }
+        if root.jobs.length == 0: Text {
+            text: "No jobs yet. Each tool adds its result here when it finishes.";
+            color: Theme.muted;
+        }
+        for job in root.jobs: HorizontalLayout {
+            spacing: 32px;
+            Text {
+                text: job.title;
+                color: Theme.text;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                text: job.detail;
+                font-family: Theme.data-family;
+                font-size: Theme.data-size;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+            StatusText {
+                width: 150px;
+                status: job.outcome;
+                text: job.outcome-text;
+            }
+        }
+    }
+
+    Rectangle { vertical-stretch: 1; }
+}
+
+/// Stands in for a tool until its screens are built on the shared components.
+component ToolPlaceholder inherits VerticalLayout {
+    in property <string> tool;
+    callback back;
+    alignment: center;
+    padding: 48px;
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: 520px;
+            spacing: 12px;
+            Caption { text: root.tool.to-uppercase(); accessible-label: root.tool; }
+            Text {
+                text: "Not moved to Bench yet";
+                font-size: Theme.title-size;
+                font-weight: Theme.title-weight;
+                color: Theme.text;
+            }
+            Text {
+                text: "This tool still runs as its own app from apps/ in the repository. Its screens move here once they are rebuilt on the shared components.";
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                padding-top: 12px;
+                alignment: start;
+                Button {
+                    text: "Back to Bench";
+                    kind: ButtonKind.primary;
+                    clicked => { root.back(); }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Vardir Bench";
+    icon: @image-url("icon.svg");
+    preferred-width: 1120px;
+    preferred-height: 780px;
+    min-width: 760px;
+    min-height: 640px;
+    background: Theme.bg;
+    default-font-family: Theme.font-sans;
+    default-font-size: Theme.body-size;
+
+    /// Where the stick is and how much room is left on it.
+    in property <string> stick-detail;
+    in property <[Job]> jobs;
+    in-out property <string> page: "home";
+
+    VerticalLayout {
+        AppHeader {
+            title: root.page == "home" ? "Vardir Bench" : root.page;
+            detail: root.page == "home" ? root.stick-detail : "";
+            show-back: root.page != "home";
+            back => { root.page = "home"; }
+        }
+        if root.page == "home": HomePage {
+            jobs: root.jobs;
+            open(tool) => { root.page = tool; }
+        }
+        if root.page != "home": ToolPlaceholder {
+            tool: root.page;
+            back => { root.page = "home"; }
+        }
+    }
+}

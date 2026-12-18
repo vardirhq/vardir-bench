@@ -1,0 +1,302 @@
+// Vardir Bench components. Every colour, size and radius comes from Theme,
+// which is generated from design/tokens.json.
+
+import { Theme } from "theme.slint";
+
+/// Set from Rust when the operating system asks for less motion.
+export global Motion {
+    in-out property <bool> reduce: false;
+}
+
+export enum Status { idle, working, ok, warn, danger }
+export enum ButtonKind { primary, secondary, ghost, danger }
+
+/// The Vardir mark. Per the Vardir brand, a product keeps the ring neutral and
+/// colours only the wedge, here in Bench's accent.
+export component Mark inherits Rectangle {
+    in property <color> ring: Theme.text;
+    in property <color> wedge: Theme.accent;
+    width: 20px;
+    height: self.width;
+    accessible-role: image;
+    accessible-label: "Vardir";
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 100; viewbox-height: 100;
+        fill: root.ring;
+        fill-rule: evenodd;
+        commands: "M88 50 L69 82.9 L31 82.9 L12 50 L31 17.1 L69 17.1 Z M73 50 L61.5 69.9 L38.5 69.9 L27 50 L38.5 30.1 L61.5 30.1 Z";
+    }
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 100; viewbox-height: 100;
+        fill: root.wedge;
+        commands: "M69 17.1 L88 50 L50 50 Z";
+    }
+}
+
+/// The uppercase mono caption used for field labels and section headings.
+/// Pass the text in normal case: it is uppercased for display only.
+export component Caption inherits Text {
+    font-family: Theme.label-family;
+    font-size: Theme.label-size;
+    font-weight: Theme.label-weight;
+    letter-spacing: Theme.label-letter-spacing;
+    color: Theme.muted-dim;
+    vertical-alignment: center;
+}
+
+/// A caption, a rule to the edge, and an optional count.
+export component SectionLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> count;
+    spacing: Theme.space-3;
+    Caption { text: root.text.to-uppercase(); accessible-label: root.text; }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle { height: 1px; background: Theme.border; }
+    }
+    if root.count != "": Text {
+        text: root.count;
+        font-family: Theme.data-family;
+        font-size: Theme.data-size;
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+}
+
+/// A status dot. The words beside it carry the meaning; never use it alone.
+export component StatusDot inherits Rectangle {
+    in property <Status> status: idle;
+    width: 9px;
+    height: 9px;
+    border-radius: self.width / 2;
+    background: status == Status.ok ? Theme.ok
+        : status == Status.warn ? Theme.warn
+        : status == Status.danger ? Theme.danger
+        : status == Status.working ? Theme.accent
+        : Theme.muted;
+    // A slow pulse while working, unless the system asks for less motion.
+    opacity: status == Status.working && !Motion.reduce
+        ? 0.675 + 0.325 * cos(animation-tick() / 1.6s * 360deg)
+        : 1;
+}
+
+/// A dot followed by words.
+export component StatusText inherits HorizontalLayout {
+    in property <Status> status: idle;
+    in property <string> text;
+    spacing: Theme.space-2;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        StatusDot { status: root.status; }
+    }
+    Text {
+        text: root.text;
+        font-family: Theme.body-family;
+        font-size: Theme.body-size;
+        color: Theme.text-dim;
+        vertical-alignment: center;
+    }
+}
+
+/// A button. One primary per screen; danger only inside a destructive confirmation.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <ButtonKind> kind: secondary;
+    in property <bool> small: false;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    private property <bool> hover: touch.has-hover && root.enabled;
+    private property <bool> filled: kind == ButtonKind.primary || kind == ButtonKind.danger;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: focus;
+
+    min-height: small ? 32px : 40px;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    background: !enabled ? transparent
+        : kind == ButtonKind.primary ? (hover ? Theme.accent-hover : Theme.accent)
+        : kind == ButtonKind.danger ? Theme.danger
+        : hover ? Theme.raised
+        : transparent;
+    border-color: !enabled ? Theme.border-strong
+        : kind == ButtonKind.primary ? (hover ? Theme.accent-hover : Theme.accent)
+        : kind == ButtonKind.danger ? Theme.danger
+        : kind == ButtonKind.ghost ? transparent
+        : hover ? Theme.border-hover
+        : Theme.border-control;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+    // Focus ring, drawn outside the button.
+    if focus.has-focus: Rectangle {
+        x: -3px; y: -3px;
+        width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: Theme.radius-control + 3px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    HorizontalLayout {
+        padding-left: root.small ? Theme.space-3 : Theme.space-4;
+        padding-right: self.padding-left;
+        Text {
+            text: root.text;
+            font-family: Theme.body-family;
+            font-size: root.small ? Theme.small-size : Theme.body-size;
+            font-weight: 500;
+            color: !root.enabled ? Theme.muted
+                : root.kind == ButtonKind.primary ? Theme.accent-ink
+                : root.kind == ButtonKind.danger ? Theme.danger-ink
+                : root.kind == ButtonKind.ghost && !root.hover ? Theme.text-dim
+                : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// A tool on the Bench home screen: what it is, what it does, and whether it
+/// can run here.
+export component ToolTile inherits Rectangle {
+    in property <string> tool;
+    in property <string> title;
+    in property <string> description;
+    in property <Status> status: ok;
+    in property <string> status-text;
+    callback activated;
+
+    // Tiles in a row share the width equally, whatever their text.
+    preferred-width: 0px;
+    min-width: 220px;
+    horizontal-stretch: 1;
+
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.description;
+    accessible-action-default => { root.activated(); }
+    forward-focus: focus;
+
+    background: Theme.surface;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.accent
+        : touch.has-hover ? Theme.border-hover
+        : Theme.border-strong;
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.activated();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.activated();
+        }
+    }
+    VerticalLayout {
+        padding-top: Theme.space-6 - 4px;
+        padding-bottom: Theme.space-6 - 4px;
+        padding-left: Theme.space-6;
+        padding-right: Theme.space-6;
+        spacing: Theme.space-2;
+        Caption { text: root.tool.to-uppercase(); accessible-label: root.tool; }
+        Text {
+            text: root.title;
+            font-family: Theme.title-family;
+            font-size: Theme.title-size;
+            font-weight: Theme.title-weight;
+            color: Theme.text;
+        }
+        Text {
+            text: root.description;
+            font-family: Theme.body-family;
+            font-size: Theme.body-size;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+        Rectangle { height: Theme.space-1; }
+        StatusText { status: root.status; text: root.status-text; }
+    }
+}
+
+/// The strip at the top of every Bench window: the mark, the tool's name, a
+/// detail on the right, and an optional way back to the home screen.
+export component AppHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> show-back: false;
+    callback back;
+
+    height: 44px;
+    background: Theme.chrome;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-3;
+        spacing: Theme.space-2 + 2px;
+        alignment: stretch;
+        VerticalLayout {
+            alignment: center;
+            Mark { }
+        }
+        Text {
+            text: root.title;
+            font-family: Theme.body-family;
+            font-size: Theme.body-size;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.detail != "": Text {
+            text: root.detail;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        if root.show-back: VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Back to Bench";
+                kind: ButtonKind.ghost;
+                small: true;
+                clicked => { root.back(); }
+            }
+        }
+    }
+}

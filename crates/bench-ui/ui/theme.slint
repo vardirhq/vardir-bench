@@ -1,0 +1,147 @@
+// Vardir Bench theme. GENERATED from design/tokens.json by `cargo xtask tokens`: do not edit.
+
+export global Theme {
+    // Dark is the default at the bench; light is for customer-facing screens and bright rooms.
+    in-out property <bool> dark: true;
+
+    // ---- Colour
+    /// Page background. Warm, never blue-grey: cool greys read as broken under workshop strip lighting.
+    out property <color> bg: dark ? #0b0a09 : #f5f2ee;
+    /// Panels and cards sitting on bg.
+    out property <color> surface: dark ? #100e0c : #fbf9f6;
+    /// Title bars, toolbars and side rails.
+    out property <color> chrome: dark ? #141110 : #ece7e1;
+    /// Inputs, menus and anything lifted above a panel.
+    out property <color> raised: dark ? #1a1613 : #ffffff;
+    /// Hairlines between rows and around panels. Decorative only: never the only edge of a control.
+    out property <color> border: dark ? #241f1b : #e2dcd5;
+    /// Panel outlines and section rules that need to hold their shape.
+    out property <color> border-strong: dark ? #2f2823 : #d3cbc2;
+    /// Edge of inputs, checkboxes and secondary buttons. Meets 3:1 against bg and raised.
+    out property <color> border-control: dark ? #706459 : #877b70;
+    /// Hover edge for rows and panels.
+    out property <color> border-hover: dark ? #4a4038 : #a89d91;
+    /// Body text and headings on any background.
+    out property <color> text: dark ? #f4f0ec : #1a1613;
+    /// Secondary text: descriptions, table cells next to the primary column.
+    out property <color> text-dim: dark ? #c8c0b8 : #3d3631;
+    /// Hints, metadata, timestamps.
+    out property <color> muted: dark ? #9c948b : #625952;
+    /// Uppercase mono labels and the quietest metadata. Still 4.5:1 on every surface.
+    out property <color> muted-dim: dark ? #8b8279 : #6f665e;
+    /// The one thing the technician acts on or came for: the primary button and the value readout. Nothing decorative.
+    out property <color> accent: dark ? #8b6bff : #5b3fd9;
+    /// Hover and pressed state of accent fills.
+    out property <color> accent-hover: dark ? #a68eff : #4a30c2;
+    /// Violet text and links on bg, surface or accent-surface.
+    out property <color> accent-text: dark ? #a68eff : #4a30c2;
+    /// Text and icons on an accent fill.
+    out property <color> accent-ink: dark ? #0b0a09 : #ffffff;
+    /// Background of the value readout and selected rows.
+    out property <color> accent-surface: dark ? #161320 : #efebfd;
+    /// Border of accent-surface areas.
+    out property <color> accent-edge: dark ? #3a3050 : #c9bdf7;
+    /// Done, verified, delivered. Green means finished and nothing else.
+    out property <color> ok: dark ? #4ade80 : #18703f;
+    /// Background behind a success message.
+    out property <color> ok-surface: dark ? #0f1a13 : #e6f3ea;
+    /// Not ready yet, or needs a look: a device not authorised, a file skipped.
+    out property <color> warn: dark ? #c9a227 : #7f5f00;
+    /// Background behind a warning message.
+    out property <color> warn-surface: dark ? #1c170b : #f8f0d9;
+    /// Destructive actions and failures. Also the fill of a destructive button.
+    out property <color> danger: dark ? #f87171 : #b42d35;
+    /// Text on a danger fill.
+    out property <color> danger-ink: dark ? #0b0a09 : #ffffff;
+    /// Background of a destructive confirmation or error message.
+    out property <color> danger-surface: dark ? #1f1211 : #fbeceb;
+    /// Border of danger-surface areas.
+    out property <color> danger-edge: dark ? #5a2a28 : #e7b9b6;
+
+    // ---- Space
+    /// Gap between an icon or dot and its text.
+    out property <length> space-1: 4px;
+    /// Gap between a label and its field; between buttons.
+    out property <length> space-2: 8px;
+    /// Row padding in lists.
+    out property <length> space-3: 12px;
+    /// Control padding; gap between fields.
+    out property <length> space-4: 16px;
+    /// Panel padding; gap between sections.
+    out property <length> space-6: 24px;
+    /// Gap between panels; window gutters.
+    out property <length> space-8: 32px;
+    /// Space above a screen title.
+    out property <length> space-12: 48px;
+
+    // ---- Radius
+    /// Tags, keycaps, checkboxes.
+    out property <length> radius-sm: 8px;
+    /// Buttons and inputs.
+    out property <length> radius-control: 10px;
+    /// Rows, readouts and message boxes inside a panel.
+    out property <length> radius-md: 14px;
+    /// Panels and dialogs.
+    out property <length> radius-card: 18px;
+    /// Status pills and progress tracks.
+    out property <length> radius-pill: 999px;
+
+    // ---- Shadow
+    /// Dialogs and menus only. Panels on the page have borders, not shadows.
+    out property <color> shadow-overlay-color: dark ? #0000008c : #1a161324;
+    out property <length> shadow-overlay-x: dark ? 0px : 0px;
+    out property <length> shadow-overlay-y: dark ? 24px : 16px;
+    out property <length> shadow-overlay-blur: dark ? 60px : 40px;
+
+    // ---- Type
+    out property <string> font-sans: "Space Grotesk";
+    out property <string> font-mono: "JetBrains Mono";
+    /// Screen title, once per screen.
+    out property <string> display-family: font-sans;
+    out property <length> display-size: 28px;
+    out property <length> display-line-height: 34px;
+    out property <int> display-weight: 600;
+    out property <length> display-letter-spacing: -0.28px;
+    /// Panel and dialog titles.
+    out property <string> title-family: font-sans;
+    out property <length> title-size: 20px;
+    out property <length> title-line-height: 26px;
+    out property <int> title-weight: 600;
+    out property <length> title-letter-spacing: 0px;
+    /// Group headings inside a panel.
+    out property <string> heading-family: font-sans;
+    out property <length> heading-size: 16px;
+    out property <length> heading-line-height: 22px;
+    out property <int> heading-weight: 600;
+    out property <length> heading-letter-spacing: 0px;
+    /// Default text, buttons, descriptions.
+    out property <string> body-family: font-sans;
+    out property <length> body-size: 14px;
+    out property <length> body-line-height: 20px;
+    out property <int> body-weight: 400;
+    out property <length> body-letter-spacing: 0px;
+    /// Hints under fields, table metadata.
+    out property <string> small-family: font-sans;
+    out property <length> small-size: 13px;
+    out property <length> small-line-height: 18px;
+    out property <int> small-weight: 400;
+    out property <length> small-letter-spacing: 0px;
+    /// Uppercase field labels and section captions. Always uppercase.
+    out property <string> label-family: font-mono;
+    out property <length> label-size: 11px;
+    out property <length> label-line-height: 14px;
+    out property <int> label-weight: 500;
+    out property <length> label-letter-spacing: 1.32px;
+    /// The value the technician came for: a scanned key, a serial, a code to type.
+    out property <string> value-family: font-mono;
+    out property <length> value-size: 22px;
+    out property <length> value-line-height: 30px;
+    out property <int> value-weight: 500;
+    out property <length> value-letter-spacing: 0px;
+    /// Anything read back or typed elsewhere: device paths, package names, sizes, counters.
+    out property <string> data-family: font-mono;
+    out property <length> data-size: 13px;
+    out property <length> data-line-height: 18px;
+    out property <int> data-weight: 400;
+    out property <length> data-letter-spacing: 0px;
+}
