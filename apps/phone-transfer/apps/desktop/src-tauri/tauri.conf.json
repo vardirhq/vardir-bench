@@ -1,0 +1,32 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/schema.json",
+  "productName": "Portlune",
+  "version": "0.0.0",
+  "identifier": "com.example.phone-transfer",
+  "build": {
+    "beforeDevCommand": "bash -lc 'if [ -n \"$SKIP_VITE\" ]; then echo \"SKIP_VITE=1: using existing dev server\"; else npm run dev; fi'",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Portlune",
+        "width": 980,
+        "height": 680,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}

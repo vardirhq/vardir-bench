@@ -426,6 +426,8 @@ export component Working inherits VerticalLayout {
     in property <string> title;
     in property <string> stats;
     in property <string> current;
+    /// How far, 0 to 1. Below 0, the default, the bar sweeps instead.
+    in property <float> fraction: -1;
 
     spacing: Theme.space-3;
     accessible-role: progress-indicator;
@@ -454,7 +456,15 @@ export component Working inherits VerticalLayout {
         border-width: 1px;
         border-color: Theme.border-strong;
         clip: true;
-        Rectangle {
+        if root.fraction >= 0: Rectangle {
+            x: 0;
+            width: parent.width * min(1, root.fraction);
+            height: 100%;
+            border-radius: Theme.radius-pill;
+            background: Theme.accent;
+            animate width { duration: 200ms; }
+        }
+        if root.fraction < 0: Rectangle {
             property <float> phase: mod(animation-tick() / 1.8s, 1.0);
             width: Motion.reduce ? parent.width : parent.width * 0.3;
             height: 100%;

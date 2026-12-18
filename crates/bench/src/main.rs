@@ -8,6 +8,7 @@
 
 mod cleanroom;
 mod jobs;
+mod phone_transfer;
 mod profile_port;
 
 use std::path::{Path, PathBuf};
@@ -24,10 +25,16 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_jobs(jobs::recent(&stick));
     // Lives as long as the window: it watches for drives being plugged in.
     let _drive_watch = profile_port::install(&ui, &stick);
-    // Stops adb's server, if Bench started it, when the window closes.
-    let _phones = cleanroom::install(&ui, &stick);
+    // adb, for every tool that talks to phones: from the stick, with its key
+    // kept on the stick.
+    bench_adb::set_platform_tools(stick.join("platform-tools"));
+    bench_adb::set_home(stick.join("bench-data").join("adb"));
+    let _phone_watch = cleanroom::install(&ui, &stick);
+    let _transfer_watch = phone_transfer::install(&ui, &stick);
 
-    ui.run()
+    let result = ui.run();
+    bench_adb::stop_server_if_started();
+    result
 }
 
 /// The folder Bench runs from: the stick, in normal use.

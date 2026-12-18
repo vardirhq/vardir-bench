@@ -6,6 +6,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+bench-adb = { path = "../../../crates/bench-adb" }
 apk-info = "1.0.11"
 base64 = "0.22"
 pdfpdf = "0.2"

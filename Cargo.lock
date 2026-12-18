@@ -271,7 +271,7 @@ dependencies = [
  "memchr",
  "serde",
  "sha1",
- "sha2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "winnow",
  "x509-cert",
@@ -544,9 +544,11 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 name = "bench"
 version = "0.1.0"
 dependencies = [
+ "bench-adb",
  "bench-ui",
  "cleanroom-core",
  "fs4",
+ "phonetransfer-core",
  "profileport-engine",
  "profileport-flow",
  "rfd",
@@ -554,6 +556,13 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "tempfile",
+]
+
+[[package]]
+name = "bench-adb"
+version = "0.1.0"
+dependencies = [
  "tempfile",
 ]
 
@@ -932,6 +941,7 @@ version = "0.2.0"
 dependencies = [
  "apk-info",
  "base64 0.22.1",
+ "bench-adb",
  "pdfpdf",
  "serde",
  "serde_json",
@@ -3836,6 +3846,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "phonetransfer-core"
+version = "0.1.0"
+dependencies = [
+ "bench-adb",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "pico-args"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4544,6 +4562,17 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.2",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
 ]
 
 [[package]]

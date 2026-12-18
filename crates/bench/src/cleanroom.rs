@@ -4,18 +4,14 @@
 //! log.
 //!
 //! Everything Cleanroom writes stays on the stick under
-//! `bench-data/cleanroom`: settings, reports, the app-name cache and adb's key.
-//! The adb server Bench starts is stopped again when Bench closes.
+//! `bench-data/cleanroom`: settings, reports and the app-name cache. adb is
+//! set up for all tools in `main.rs`.
 
 use std::{
     cell::RefCell,
     collections::BTreeSet,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
     time::Duration,
 };
 
@@ -27,7 +23,7 @@ use cleanroom_core::{
         package::{InstalledPackageRecord, PackageScope},
         report::{PdfExportLanguage, ReportSummary},
     },
-    services::{adb::runner, paths},
+    services::paths,
 };
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
@@ -92,44 +88,23 @@ fn shared() -> Shared {
     SHARED.with(Rc::clone)
 }
 
-/// Keeps Cleanroom running while Bench is open; stops adb's server, if Bench
-/// started it, when dropped.
-pub struct Session {
-    _timer: Timer,
-    started_server: Arc<AtomicBool>,
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        if self.started_server.load(Ordering::SeqCst) {
-            if let Some(adb) = runner::AdbRunner::detect() {
-                let _ = adb.kill_server();
-            }
-        }
-    }
-}
-
-pub fn install(app: &AppWindow, stick: &Path) -> Session {
-    let data = stick.join("bench-data").join("cleanroom");
-    paths::set_data_root(data.clone());
-    runner::set_adb_home(data.join("adb"));
-    // Next to Bench on the stick: platform-tools/<os>/adb.
-    runner::set_bundled_resource_dir(Some(stick.join("platform-tools")));
+/// Keeps Cleanroom watching for phones as long as it's kept.
+pub fn install(app: &AppWindow, stick: &Path) -> Timer {
+    paths::set_data_root(stick.join("bench-data").join("cleanroom"));
 
     let stick: Rc<Path> = Rc::from(stick);
     let state = shared();
-    let started_server = Arc::new(AtomicBool::new(false));
 
     // Look at the phones every two seconds while this tool is open and
     // nothing is in progress. Nothing touches adb before Cleanroom is opened.
     let timer = Timer::default();
     {
-        let (weak, state, started) = (app.as_weak(), state.clone(), started_server.clone());
+        let (weak, state) = (app.as_weak(), state.clone());
         timer.start(TimerMode::Repeated, Duration::from_secs(2), move || {
             let Some(app) = weak.upgrade() else { return };
             let c = clean(&app);
             if app.get_page() == PAGE && !c.get_locked() && !state.borrow().looking {
-                look(&app, &state, &started);
+                look(&app, &state);
             }
         });
     }
@@ -284,24 +259,16 @@ pub fn install(app: &AppWindow, stick: &Path) -> Session {
         });
     }
 
-    Session {
-        _timer: timer,
-        started_server,
-    }
+    timer
 }
 
 /// Ask adb which phones are connected. If that changed since last time, read
 /// everything again: the phones, then the apps on the chosen one.
-fn look(app: &AppWindow, state: &Shared, started: &Arc<AtomicBool>) {
+fn look(app: &AppWindow, state: &Shared) {
     state.borrow_mut().looking = true;
     let known = state.borrow().signature.clone();
-    let (weak, started) = (app.as_weak(), started.clone());
+    let weak = app.as_weak();
     std::thread::spawn(move || {
-        // A server that is already running belongs to someone else: leave it
-        // running when Bench closes.
-        if !started.load(Ordering::SeqCst) && !runner::server_running() {
-            started.store(true, Ordering::SeqCst);
-        }
         let signature = backend::get_device_signature_sync();
         let bootstrap = (known.as_ref() != Some(&signature)).then(backend::get_app_bootstrap_sync);
         let _ = slint::invoke_from_event_loop(move || {

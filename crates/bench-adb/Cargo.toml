@@ -1,0 +1,12 @@
+[package]
+name = "bench-adb"
+version = "0.1.0"
+description = "Vardir Bench's way to Google's adb: found on the stick, its key kept there, its server stopped on close"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+tempfile = "3"

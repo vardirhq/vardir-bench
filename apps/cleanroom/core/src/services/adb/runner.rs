@@ -1,17 +1,10 @@
-use std::{
-    path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
-    sync::OnceLock,
-};
+//! adb for cleanroom. Finding adb, where its key lives and stopping its
+//! server are Bench's shared `bench-adb` crate's job; this adds the commands
+//! cleanroom runs.
+
+use std::process::{Child, Command, Stdio};
 
 use crate::{models::settings::AdbStrategy, services::settings::load_settings};
-
-static BUNDLED_RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
-/// Where adb keeps its key, when the host app says. See [`set_adb_home`].
-static ADB_HOME: OnceLock<PathBuf> = OnceLock::new();
-
-/// The port adb's server listens on, unless `ANDROID_ADB_SERVER_PORT` says otherwise.
-const DEFAULT_SERVER_PORT: u16 = 5037;
 
 #[derive(Debug, Clone)]
 pub struct AdbRunner {
@@ -114,11 +107,6 @@ impl AdbRunner {
         }
     }
 
-    /// Stop the adb server, so nothing keeps running once the app is closed.
-    pub fn kill_server(&self) -> std::io::Result<String> {
-        self.run(&["kill-server"])
-    }
-
     pub fn start_activity(&self, serial: &str, action: &str) -> std::io::Result<String> {
         self.run(&["-s", serial, "shell", "am", "start", "-a", action])
     }
@@ -154,186 +142,22 @@ impl AdbRunner {
     }
 
     fn detect_bundled() -> Option<Self> {
-        bundled_adb_candidates()
-            .into_iter()
-            .find(|path| is_working_adb_path(path))
-            .map(|path| Self {
-                adb_path: path.to_string_lossy().to_string(),
-            })
+        bench_adb::locate_bundled().map(Self::from)
     }
 
     fn detect_system() -> Option<Self> {
-        is_working_adb_command("adb").then(|| Self {
-            adb_path: "adb".to_string(),
-        })
+        bench_adb::locate_system().map(Self::from)
     }
 }
 
-/// Keep adb's key (`.android/adbkey`, which phones remember as "this
-/// computer") in `path/.android` instead of the PC user's home folder.
-/// adb has no setting of its own for this, so it is given `path` as its
-/// home folder. Only servers started after this call are affected: a server
-/// that was already running keeps its own key.
-pub fn set_adb_home(path: PathBuf) {
-    let _ = ADB_HOME.set(path);
-}
-
-/// Whether an adb server is listening on this PC, ours or anyone's.
-pub fn server_running() -> bool {
-    let port = std::env::var("ANDROID_ADB_SERVER_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(DEFAULT_SERVER_PORT);
-    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(300)).is_ok()
-}
-
-pub fn set_bundled_resource_dir(path: Option<PathBuf>) {
-    if let Some(path) = path {
-        let _ = BUNDLED_RESOURCE_DIR.set(path);
-    }
-}
-
-fn bundled_adb_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-
-    if let Some(path) = BUNDLED_RESOURCE_DIR.get() {
-        candidates.push(path.join(platform_tools_subdir()).join(adb_binary_name()));
-    }
-
-    if let Some(path) = std::env::var_os("CLEANROOM_RESOURCE_DIR") {
-        candidates.push(
-            PathBuf::from(path)
-                .join("platform-tools")
-                .join(platform_tools_subdir())
-                .join(adb_binary_name()),
-        );
-    }
-
-    // In development: apps/cleanroom/platform-tools.
-    candidates.push(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("platform-tools")
-            .join(platform_tools_subdir())
-            .join(adb_binary_name()),
-    );
-
-    if let Ok(executable) = std::env::current_exe() {
-        if let Some(directory) = executable.parent() {
-            candidates.push(
-                directory
-                    .join("resources")
-                    .join(platform_tools_subdir())
-                    .join(adb_binary_name()),
-            );
-            candidates.push(
-                directory
-                    .join("platform-tools")
-                    .join(platform_tools_subdir())
-                    .join(adb_binary_name()),
-            );
-        }
-    }
-
-    dedupe_paths(candidates)
-}
-
-fn dedupe_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
-    let mut unique = Vec::new();
-
-    for path in paths {
-        if !unique.iter().any(|existing| existing == &path) {
-            unique.push(path);
-        }
-    }
-
-    unique
-}
-
-fn is_working_adb_path(path: &Path) -> bool {
-    if !path.exists() {
-        return false;
-    }
-
-    #[cfg(unix)]
-    {
-        ensure_executable(path);
-    }
-
-    is_working_adb_command(path)
-}
-
-#[cfg(unix)]
-fn ensure_executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-
-    if let Ok(metadata) = std::fs::metadata(path) {
-        let mode = metadata.permissions().mode();
-        if mode & 0o111 == 0 {
-            let mut permissions = metadata.permissions();
-            permissions.set_mode(mode | 0o755);
-            let _ = std::fs::set_permissions(path, permissions);
+impl From<bench_adb::Adb> for AdbRunner {
+    fn from(adb: bench_adb::Adb) -> Self {
+        Self {
+            adb_path: adb.path().to_string_lossy().to_string(),
         }
     }
 }
 
-fn is_working_adb_command(command_path: impl AsRef<Path>) -> bool {
-    adb_command(command_path)
-        .arg("version")
-        .output()
-        .ok()
-        .is_some_and(|output| output.status.success())
-}
-
-fn adb_command(command_path: impl AsRef<Path>) -> Command {
-    let mut command = Command::new(command_path.as_ref());
-    if let Some(home) = ADB_HOME.get() {
-        command.env("HOME", home);
-        // adb on Windows reads the profile folder; not yet tried on Windows.
-        #[cfg(target_os = "windows")]
-        command.env("USERPROFILE", home);
-    }
-    configure_adb_process(&mut command);
-    command
-}
-
-#[cfg(target_os = "windows")]
-fn configure_adb_process(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(target_os = "windows"))]
-fn configure_adb_process(_command: &mut Command) {}
-
-fn platform_tools_subdir() -> &'static str {
-    #[cfg(target_os = "windows")]
-    {
-        "windows"
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        "linux"
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        "macos"
-    }
-}
-
-fn adb_binary_name() -> &'static str {
-    #[cfg(target_os = "windows")]
-    {
-        "adb.exe"
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        "adb"
-    }
+fn adb_command(program: &str) -> Command {
+    bench_adb::command(program)
 }

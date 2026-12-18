@@ -39,6 +39,7 @@ with a ticket number at most, never a customer's name.
 |---|---|
 | profile-port | In Bench. Its logic is `apps/profile-port/crates/flow`, shared with profile-port's own desktop app; Bench's screens are `crates/bench/ui/profile_port.slint` and `crates/bench/src/profile_port.rs`. |
 | cleanroom | In Bench. Its logic is `apps/cleanroom/core`; Bench's screens are `crates/bench/ui/cleanroom.slint` and `crates/bench/src/cleanroom.rs`. On the stick, `apps/cleanroom/platform-tools` goes next to Bench as `platform-tools/`. |
+| phone-transfer | In Bench: photos, videos and music from one Android phone to another. Its logic is `apps/phone-transfer/core`; Bench's screens are `crates/bench/ui/phone_transfer.slint` and `crates/bench/src/phone_transfer.rs`. Contacts, SMS, battery tests and iOS are still only in the old app under `apps/phone-transfer/apps`. |
 | disk cloner | Not yet: still its own app under `apps/`. |
 
 To try profile-port without a USB drive, point it at a folder:
@@ -47,13 +48,21 @@ To try profile-port without a USB drive, point it at a folder:
 To try cleanroom without a phone, on Linux, use the pretend adb:
 `CLEANROOM_RESOURCE_DIR=apps/cleanroom/testing/fake-phone cargo run -p bench`.
 
+To try phone-transfer without phones, on Linux, make two pretend ones and
+point Bench at them:
+`apps/phone-transfer/testing/fake-phones/seed`, then
+`BENCH_PLATFORM_TOOLS=apps/phone-transfer/testing/fake-phones/platform-tools cargo run -p bench`.
+
+Phone tools share `crates/bench-adb`: adb from the stick, its key kept on
+the stick, its server stopped when Bench closes.
+
 ### Checks
 
 ```sh
 cargo fmt --all -- --check
 cargo xtask tokens --check
-cargo clippy -p bench -p bench-ui -p xtask --all-targets -- -D warnings
-cargo test -p bench
+cargo clippy -p bench -p bench-ui -p bench-adb -p xtask --all-targets -- -D warnings
+cargo test -p bench -p bench-adb
 # Windows code, from Linux (CARGO_FEATURE_PURE skips blake3's C code, which needs MSVC):
 CARGO_FEATURE_PURE=1 cargo clippy -p bench --target x86_64-pc-windows-msvc -- -D warnings
 ```

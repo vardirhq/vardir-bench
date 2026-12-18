@@ -1,0 +1,18 @@
+#!/bin/bash
+# Make two pretend phones: an old Samsung with photos, videos and music, and a
+# new Pixel with one photo of its own whose name clashes.
+D=${FAKE_DIR:-${TMPDIR:-/tmp}/phone-transfer-fake-phones}
+rm -rf "$D"; mkdir -p "$D/phones"
+old="$D/phones/R58N91ABCDE"; new="$D/phones/39151FDJH00ABC"
+echo "samsung|SM-G991B|13" > "$old.props"; echo "Google|Pixel 8|15" > "$new.props"
+mkdir -p "$old/sdcard"/{DCIM/Camera,Pictures/Screenshots,"Pictures/Summer 2026",Music/Albums,Android/data/x,DCIM/.thumbnails} "$new/sdcard/DCIM/Camera"
+for i in $(seq -w 1 40); do head -c $((200000 + RANDOM * 20)) /dev/urandom > "$old/sdcard/DCIM/Camera/IMG_2026$i.jpg"; done
+for i in 1 2 3; do head -c 3000000 /dev/urandom > "$old/sdcard/DCIM/Camera/VID_2026$i.mp4"; done
+for i in 1 2 3 4 5; do head -c 90000 /dev/urandom > "$old/sdcard/Pictures/Screenshots/Screenshot_$i.png"; done
+head -c 150000 /dev/urandom > "$old/sdcard/Pictures/Summer 2026/Beach (Anna's).jpg"
+for i in 1 2 3 4; do head -c 800000 /dev/urandom > "$old/sdcard/Music/Albums/Track $i.mp3"; done
+head -c 1000 /dev/urandom > "$old/sdcard/DCIM/.thumbnails/1.jpg"
+head -c 1000 /dev/urandom > "$old/sdcard/Android/data/x/cache.jpg"
+head -c 1000 /dev/urandom > "$old/sdcard/DCIM/Camera/.trashed-1700000000-IMG_0.jpg"
+head -c 5000 /dev/urandom > "$new/sdcard/DCIM/Camera/IMG_202601.jpg"
+echo "Phones in $D"

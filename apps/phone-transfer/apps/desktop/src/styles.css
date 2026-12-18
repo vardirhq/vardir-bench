@@ -1,0 +1,144 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink:           #0f172a;
+  --ink-muted:     #64748b;
+  --ink-faint:     #94a3b8;
+  --surface:       #ffffff;
+  --surface-raised:#f8fafc;
+  --surface-sunken:#f1f5f9;
+  --border:        #e2e8f0;
+  --border-strong: #cbd5e1;
+  --bg:            #f1f5f9;
+  --accent:        #2563eb;
+  --accent-hover:  #1d4ed8;
+  --accent-subtle: #eff6ff;
+  --accent-ring:   #bfdbfe;
+  --shadow-card:   0 1px 3px 0 rgba(0,0,0,0.07), 0 1px 2px -1px rgba(0,0,0,0.07);
+  --shadow-raised: 0 4px 12px -2px rgba(0,0,0,0.10), 0 2px 4px -2px rgba(0,0,0,0.06);
+
+  /* Keep backward-compat aliases used in .app-* classes */
+  --app-ink:          var(--ink);
+  --app-muted:        var(--ink-muted);
+  --app-bg:           var(--bg);
+  --app-surface:      var(--surface);
+  --app-surface-muted:var(--surface-raised);
+  --app-border:       var(--border);
+  --app-border-strong:var(--border-strong);
+  --app-shadow:       var(--shadow-card);
+  --app-shadow-strong:var(--shadow-raised);
+  --accent-strong:    var(--accent-hover);
+  --success: #15803d;
+  --danger:  #b42318;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  color: var(--ink);
+  background: var(--bg);
+  @apply antialiased;
+  font-family: "Manrope", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+}
+
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+::selection {
+  background: rgba(37, 99, 235, 0.18);
+}
+
+/* Form controls */
+select,
+input[type="text"],
+input[type="number"],
+input[type="password"] {
+  @apply rounded-lg border px-3.5 py-2.5 text-sm outline-none;
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+select:focus,
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="password"]:focus {
+  @apply ring-2 ring-blue-500/20;
+  border-color: rgba(37, 99, 235, 0.45);
+}
+
+/* Scrollbars (WebKit) */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 999px;
+  border: 2px solid var(--surface-raised);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.app-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.app-shell {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow: var(--shadow-raised);
+  overflow: hidden;
+}
+
+.app-stage {
+  background: var(--surface-raised);
+}
+
+.app-brand-card,
+.app-status-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.app-status-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.app-status-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+}
+
+.app-step-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  box-shadow: none;
+}
