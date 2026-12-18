@@ -1,7 +1,7 @@
 [package]
 name = "cleanroom-core"
 version = "0.2.0"
-description = "Cleanroom's engine without a UI: ADB, scanning, detection rules, cleanup and reports. Used by the Tauri app, its Electron sidecar and Vardir Bench."
+description = "Cleanroom's engine without a UI: ADB, scanning, detection rules, cleanup and reports. Used by Vardir Bench."
 edition = "2021"
 publish = false
 

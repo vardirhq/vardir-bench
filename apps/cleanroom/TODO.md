@@ -2,6 +2,22 @@
 
 This checklist tracks the current planned work for Cleanroom. Update it when scope changes, work starts, or work ships.
 
+## Moved into Vardir Bench
+
+- [x] Move the engine into `core` (`cleanroom-core`), free of Tauri
+- [x] Build the rules into the engine
+- [x] Keep every file, adb's key included, under one data folder on the stick
+- [x] Delete pulled APKs once their name and icon are read
+- [x] Screens in Bench: connect, review, remove, result, reports
+- [x] Remove the Tauri and Electron app
+- [ ] Try adb's key folder on Windows (USERPROFILE)
+- [ ] Try on real phones: Samsung, Pixel, Xiaomi
+- [ ] Check Google's terms for shipping adb on the stick
+- [ ] Show app icons in Bench (the engine already reads them)
+
+Everything below is from the desktop app, before Bench. Items about Tauri,
+Electron, React or the installer no longer apply.
+
 ## Current completed foundation
 
 - [x] Restore root project docs after the scaffold overwrite

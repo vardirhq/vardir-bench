@@ -1,3 +1,5 @@
+> Written for the original Tauri app. Cleanroom now runs inside Vardir Bench; see README.md. The product thinking below still holds.
+
 Here’s the full project summary for **Cleanroom**. Since we’re pretending to be competent adults, I’ve written it like something you could hand to Cursor, Codex, or your future self after three days of bad sleep.
 
 ## 1. Direct answer
