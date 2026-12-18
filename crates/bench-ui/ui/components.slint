@@ -147,8 +147,8 @@ export component Button inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
+        // A click does not take keyboard focus: the ring is for keyboard use only.
         clicked => {
-            focus.focus();
             root.clicked();
         }
     }
@@ -218,8 +218,8 @@ export component ToolTile inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
+        // A click does not take keyboard focus: the ring is for keyboard use only.
         clicked => {
-            focus.focus();
             root.activated();
         }
     }

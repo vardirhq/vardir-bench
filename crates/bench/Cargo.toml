@@ -11,6 +11,13 @@ slint.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 fs4 = "0.13"
+rfd = "0.18"
+# profile-port, used in place from its own workspace under apps/.
+profileport-engine = { path = "../../apps/profile-port/crates/engine" }
+profileport-flow = { path = "../../apps/profile-port/crates/flow" }
+
+[dev-dependencies]
+tempfile = "3"
 
 [build-dependencies]
 slint-build.workspace = true

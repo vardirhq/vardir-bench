@@ -30,4 +30,29 @@ cargo xtask tokens --check         # fail if theme.slint is out of date (for CI)
 ```
 
 Bench reads recent jobs from `bench-data/jobs.jsonl` next to the program, so
-everything stays on the stick.
+everything stays on the stick. Each tool adds a line when a job finishes,
+with a ticket number at most, never a customer's name.
+
+### Tools in Bench
+
+| Tool | State |
+|---|---|
+| profile-port | In Bench. Its logic is `apps/profile-port/crates/flow`, shared with profile-port's own desktop app; Bench's screens are `crates/bench/ui/profile_port.slint` and `crates/bench/src/profile_port.rs`. |
+| cleanroom | Not yet: still its own app under `apps/`. |
+| disk cloner | Not yet: still its own app under `apps/`. |
+
+To try profile-port without a USB drive, point it at a folder:
+`PROFILEPORT_DRIVES=/path/to/folder cargo run -p bench`.
+
+### Checks
+
+```sh
+cargo fmt --all -- --check
+cargo xtask tokens --check
+cargo clippy -p bench -p bench-ui -p xtask --all-targets -- -D warnings
+cargo test -p bench
+# Windows code, from Linux (CARGO_FEATURE_PURE skips blake3's C code, which needs MSVC):
+CARGO_FEATURE_PURE=1 cargo clippy -p bench --target x86_64-pc-windows-msvc -- -D warnings
+```
+
+profile-port keeps its own checks; see `apps/profile-port/AGENTS.md`.

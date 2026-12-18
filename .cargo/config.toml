@@ -1,2 +1,11 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# Link the C runtime statically on Windows, so bench.exe runs from the stick on
+# a freshly installed PC without the Visual C++ Redistributable
+# (vcruntime140.dll). Same setting as apps/profile-port.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

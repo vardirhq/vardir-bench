@@ -6,19 +6,12 @@
 // No console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    rc::Rc,
-};
+mod jobs;
+mod profile_port;
 
-use serde::Deserialize;
-use slint::{ModelRc, SharedString, VecModel};
+use std::path::{Path, PathBuf};
 
 slint::include_modules!();
-
-/// How many finished jobs the home screen lists.
-const RECENT_JOBS: usize = 3;
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
@@ -27,7 +20,9 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.global::<Theme>().set_dark(theme_is_dark());
     ui.set_host_linux(cfg!(target_os = "linux"));
     ui.set_stick_detail(stick_detail(&stick).into());
-    ui.set_jobs(ModelRc::from(Rc::new(VecModel::from(recent_jobs(&stick)))));
+    ui.set_jobs(jobs::recent(&stick));
+    // Lives as long as the window: it watches for drives being plugged in.
+    let _drive_watch = profile_port::install(&ui, &stick);
 
     ui.run()
 }
@@ -70,44 +65,4 @@ fn human_size(bytes: u64) -> String {
     } else {
         format!("{:.0} MB", b / MB)
     }
-}
-
-/// One line of `bench-data/jobs.jsonl`, written by a tool when a job finishes.
-#[derive(Deserialize)]
-struct JobRecord {
-    title: String,
-    detail: String,
-    outcome: Outcome,
-    outcome_text: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Outcome {
-    Ok,
-    Warn,
-    Failed,
-}
-
-/// The newest finished jobs first. A missing or unreadable log means no jobs;
-/// a line that doesn't parse is skipped rather than hiding the rest.
-fn recent_jobs(stick: &Path) -> Vec<Job> {
-    let Ok(log) = fs::read_to_string(stick.join("bench-data").join("jobs.jsonl")) else {
-        return Vec::new();
-    };
-    log.lines()
-        .rev()
-        .filter_map(|line| serde_json::from_str::<JobRecord>(line).ok())
-        .take(RECENT_JOBS)
-        .map(|r| Job {
-            title: SharedString::from(r.title),
-            detail: SharedString::from(r.detail),
-            outcome: match r.outcome {
-                Outcome::Ok => Status::Ok,
-                Outcome::Warn => Status::Warn,
-                Outcome::Failed => Status::Danger,
-            },
-            outcome_text: SharedString::from(r.outcome_text),
-        })
-        .collect()
 }

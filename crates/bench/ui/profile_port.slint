@@ -1,0 +1,509 @@
+// Profile-port in Bench: back up a user's profile to the stick, restore it on
+// the new PC, and clear the stick between customers. The logic lives in the
+// profileport-flow crate; src/profile_port.rs moves values between it and
+// the Port global below.
+
+import {
+    Theme, Status, Button, ButtonKind, Caption, SectionLabel,
+    Panel, ChoiceRow, TextField, CheckBox, Message, ValueReadout, Working, ConfirmDanger, Tabs, Scroll,
+} from "@bench-ui";
+
+export struct ProfileItem {
+    title: string,
+    subtitle: string,
+    current: bool,
+}
+
+export struct DriveItem {
+    title: string,
+    subtitle: string,
+    removable: bool,
+    free-text: string,
+    backups: int,
+}
+
+export struct BackupRow {
+    title: string,
+    subtitle: string,
+    badge-text: string,
+    badge: Status,
+    old: bool,
+    interrupted: bool,
+    partly-wiped: bool,
+}
+
+/// Everything profile-port's screens show, and what they ask Rust to do.
+export global Port {
+    in property <string> computer;
+    /// 1 back up, 2 restore, 3 the drive.
+    in-out property <int> page: 1;
+
+    in property <[ProfileItem]> profiles;
+    in-out property <int> source-index: 0;
+    in-out property <int> target-index: 0;
+    in property <[DriveItem]> drives;
+    in-out property <int> drive-index: 0;
+    in property <[BackupRow]> backups;
+    in-out property <int> backup-index: -1;
+    in property <string> backups-summary;
+    in property <int> old-backups: 0;
+
+    // Back up.
+    in-out property <string> ticket;
+    in property <string> ticket-hint;
+    in property <bool> awaiting-confirmation: false;
+    in property <string> displayed-code;
+    in-out property <bool> code-stored: false;
+
+    // Restore.
+    in-out property <string> code-entry;
+    in property <bool> code-ok: false;
+    in property <string> code-hint;
+    in property <string> cloud-warning;
+    in-out property <bool> allow-cloud: false;
+
+    // Wipe: 0 not asking, 1 the selected backup, 2 every backup on the drive.
+    in-out property <int> confirming-wipe: 0;
+    in property <string> wipe-question;
+    in-out property <bool> wipe-overwrite: false;
+
+    // A running or finished job, shown on the page it started from.
+    in property <bool> busy: false;
+    in-out property <int> result-page: -1;
+    in property <string> status;
+    in property <string> details;
+    /// Items the report lists one per line: skipped, renamed, failed.
+    in property <string> detail-items;
+    in property <string> progress-stats;
+    in property <string> progress-current;
+    in property <bool> status-ok: true;
+    in property <bool> offer-wipe: false;
+    in property <bool> offer-check: false;
+
+    callback drive-clicked(int);
+    callback backup-clicked(int);
+    callback target-clicked(int);
+    callback choose-source-folder;
+    callback choose-target-folder;
+    callback ticket-edited;
+    callback code-edited;
+    callback prepare-backup;
+    callback confirm-backup;
+    callback cancel-preparation;
+    callback resume-backup;
+    callback verify-backup;
+    callback restore-backup;
+    callback begin-wipe;
+    callback begin-wipe-all;
+    callback wipe-confirmed;
+    callback check-new-backup;
+    /// Re-read drives and backups; select the backup in that folder if given.
+    callback refresh(string);
+
+    out property <bool> locked: self.busy || self.awaiting-confirmation;
+    out property <bool> has-drive: self.drives.length > 0;
+    out property <bool> has-selection: self.backup-index >= 0 && self.backup-index < self.backups.length;
+    out property <BackupRow> selected: self.has-selection ? self.backups[self.backup-index] : { title: "" };
+    out property <DriveItem> drive: self.has-drive ? self.drives[self.drive-index] : { title: "" };
+    out property <bool> result-here: self.result-page == self.page;
+    out property <bool> interrupted-first: self.backups.length > 0 && self.backups[0].interrupted;
+
+    public function go(p: int) {
+        if (!self.locked) {
+            self.page = p;
+            self.confirming-wipe = 0;
+            self.result-page = -1;
+        }
+    }
+}
+
+/// The drives as rows. Shared by every page.
+component DriveRows inherits VerticalLayout {
+    in property <bool> enabled: true;
+    in property <string> missing: "No drive found. Plug in the USB drive; it appears here by itself.";
+    spacing: Theme.space-2;
+    for d[i] in Port.drives: ChoiceRow {
+        name: d.title;
+        id: d.subtitle;
+        selected: Port.drive-index == i;
+        enabled: root.enabled;
+        clicked => { Port.drive-clicked(i); }
+    }
+    if !Port.has-drive: Message { status: Status.warn; text: root.missing; }
+}
+
+component BackupRows inherits VerticalLayout {
+    in property <bool> enabled: true;
+    callback picked(int);
+    spacing: Theme.space-2;
+    for row[i] in Port.backups: ChoiceRow {
+        name: row.title;
+        id: row.subtitle;
+        status: row.badge;
+        status-text: row.badge-text;
+        selected: Port.backup-index == i;
+        enabled: root.enabled;
+        clicked => {
+            Port.backup-index = i;
+            Port.backup-clicked(i);
+            root.picked(i);
+        }
+    }
+    if Port.has-drive && Port.backups.length == 0: Text {
+        text: Port.backups-summary;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
+component BackUpPage inherits VerticalLayout {
+    spacing: Theme.space-4;
+
+    if Port.interrupted-first: Message {
+        status: Status.warn;
+        title: "A backup was interrupted";
+        text: Port.backups[0].title + " stopped before it finished. Continue it on the PC it came from.";
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: "Continue it";
+                small: true;
+                clicked => {
+                    Port.backup-index = 0;
+                    Port.backup-clicked(0);
+                    Port.go(2);
+                }
+            }
+        }
+    }
+    Panel {
+        step: "1";
+        title: "Whose files?";
+        description: "The whole profile is copied, except cache and temporary folders. Files only in OneDrive and files that can't be read are listed in the report, not copied.";
+        for p[i] in Port.profiles: ChoiceRow {
+            name: p.title;
+            tag: p.current ? "Signed in" : "";
+            id: p.subtitle;
+            selected: Port.source-index == i;
+            clicked => { Port.source-index = i; }
+        }
+        ChoiceRow {
+            name: "Other folder…";
+            id: "A profile that isn't listed, e.g. on an attached old disk";
+            clicked => { Port.choose-source-folder(); }
+        }
+    }
+    Panel {
+        step: "2";
+        title: "Back up to";
+        DriveRows { }
+    }
+    Panel {
+        step: "3";
+        title: "Ticket number";
+        TextField {
+            label: "Ticket";
+            text <=> Port.ticket;
+            placeholder: "e.g. 48231";
+            mono: true;
+            hint: Port.ticket-hint != "" ? Port.ticket-hint : "The only readable label on the drive. Use the job's ticket or reference number, never the customer's name.";
+            error: Port.ticket-hint != "";
+            edited => { Port.ticket-edited(); }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Create backup";
+            kind: ButtonKind.primary;
+            enabled: !Port.busy && Port.has-drive && Port.profiles.length > 0 && Port.ticket != "" && Port.ticket-hint == "";
+            clicked => { Port.prepare-backup(); }
+        }
+    }
+}
+
+component CodePage inherits VerticalLayout {
+    Panel {
+        title: "Store this transfer code in the ticket";
+        description: "Ticket " + Port.ticket;
+        ValueReadout {
+            value: Port.displayed-code;
+            meta: "Not stored on the drive";
+            value-size: 36px;
+        }
+        Text {
+            text: "Put it in the ticket's sensitive-data field, not in ordinary notes, and don't take a photo of it. It is the only way to restore or continue this backup.";
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: "I've stored the code in the ticket and checked it";
+            checked <=> Port.code-stored;
+            enabled: !Port.busy;
+        }
+        HorizontalLayout {
+            spacing: Theme.space-2;
+            alignment: end;
+            Button { text: "Cancel"; enabled: !Port.busy; clicked => { Port.cancel-preparation(); } }
+            Button {
+                text: "Start backup";
+                kind: ButtonKind.primary;
+                enabled: !Port.busy && Port.code-stored;
+                clicked => { Port.confirm-backup(); }
+            }
+        }
+    }
+}
+
+component RestorePage inherits VerticalLayout {
+    spacing: Theme.space-4;
+    property <bool> calm: Port.confirming-wipe == 0;
+    property <bool> openable: Port.has-selection && !Port.selected.partly-wiped;
+
+    Panel {
+        step: "1";
+        title: "Choose the backup";
+        if Port.drives.length > 1: DriveRows { enabled: root.calm; }
+        if !Port.has-drive: Message {
+            status: Status.warn;
+            text: "No drive found. Plug in the USB drive with the backup; it appears here by itself.";
+        }
+        BackupRows { enabled: root.calm; }
+    }
+    if Port.has-selection && Port.selected.partly-wiped && root.calm: Message {
+        status: Status.warn;
+        title: "This backup was being wiped";
+        text: "The wipe was interrupted, so it can't be opened any more. Finish wiping it.";
+        HorizontalLayout {
+            alignment: start;
+            Button { text: "Finish wiping"; small: true; clicked => { Port.begin-wipe(); } }
+        }
+    }
+    if root.openable: Panel {
+        step: "2";
+        title: "Transfer code";
+        TextField {
+            label: "Code from the ticket";
+            text <=> Port.code-entry;
+            placeholder: "e.g. 7KQ2-M9XD-4PWH";
+            mono: true;
+            text-size: 18px;
+            hint: Port.code-hint != "" ? Port.code-hint : "Letter case, spaces and dashes don't matter.";
+            ok: Port.code-ok;
+            error: !Port.code-ok && Port.code-hint != "";
+            edited => { Port.code-edited(); }
+        }
+    }
+    if root.openable && Port.selected.interrupted && root.calm: Message {
+        status: Status.warn;
+        title: "This backup was interrupted";
+        text: "Continue it on the old PC, with the profile in the same place, before restoring.";
+        HorizontalLayout {
+            alignment: start;
+            Button { text: "Continue backup"; small: true; enabled: Port.code-ok; clicked => { Port.resume-backup(); } }
+        }
+    }
+    if root.openable: Panel {
+        step: "3";
+        title: "Restore to";
+        description: "The user must have signed in on this PC once, so their profile exists. Existing files are never overwritten; restored files are read back and checked.";
+        for p[i] in Port.profiles: ChoiceRow {
+            name: p.title;
+            tag: p.current ? "Signed in" : "";
+            id: p.subtitle;
+            selected: Port.target-index == i;
+            clicked => {
+                Port.target-index = i;
+                Port.target-clicked(i);
+            }
+        }
+        ChoiceRow {
+            name: "Other folder…";
+            id: "Restore into a folder that isn't listed";
+            clicked => { Port.choose-target-folder(); }
+        }
+        if Port.cloud-warning != "": Message {
+            status: Status.warn;
+            title: "These folders are synced to the cloud";
+            text: "Files restored into them will be uploaded:\n" + Port.cloud-warning;
+            CheckBox { text: "Restore into them anyway"; checked <=> Port.allow-cloud; }
+        }
+    }
+    if root.openable && root.calm: HorizontalLayout {
+        spacing: Theme.space-2;
+        Button { text: "Wipe from drive…"; kind: ButtonKind.ghost; clicked => { Port.begin-wipe(); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: "Check backup"; enabled: Port.code-ok; clicked => { Port.verify-backup(); } }
+        Button {
+            text: "Restore files";
+            kind: ButtonKind.primary;
+            enabled: Port.code-ok && (Port.cloud-warning == "" || Port.allow-cloud);
+            clicked => { Port.restore-backup(); }
+        }
+    }
+}
+
+component DrivePage inherits VerticalLayout {
+    spacing: Theme.space-4;
+    property <bool> calm: Port.confirming-wipe == 0;
+
+    Panel {
+        title: "Drive";
+        DriveRows { enabled: root.calm; }
+    }
+    if Port.has-drive: Panel {
+        title: "Backups";
+        description: Port.old-backups == 0 ? ""
+            : Port.old-backups == 1 ? "1 backup is 14 or more days old. Wipe it once the job is done."
+            : Port.old-backups + " backups are 14 or more days old. Wipe them once the jobs are done.";
+        BackupRows { enabled: root.calm; }
+        if root.calm && (Port.backups.length > 0): HorizontalLayout {
+            spacing: Theme.space-2;
+            if Port.backups.length > 0: Button {
+                text: "Prepare for next customer…";
+                kind: ButtonKind.ghost;
+                clicked => { Port.begin-wipe-all(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if Port.has-selection && !Port.selected.partly-wiped: Button { text: "Restore…"; clicked => { Port.go(2); } }
+            if Port.has-selection: Button {
+                text: Port.selected.partly-wiped ? "Finish wiping" : "Wipe " + Port.selected.title + "…";
+                clicked => { Port.begin-wipe(); }
+            }
+        }
+    }
+    Text {
+        text: "Wiping destroys a backup's key and deletes it. On flash drives old blocks can survive inside the drive; they are encrypted, and the code that opens them is cleared from the ticket when the ticket is set to finished.";
+        font-size: Theme.small-size;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
+component WipeQuestion inherits ConfirmDanger {
+    title: Port.confirming-wipe == 2 ? "Prepare the drive for the next customer?" : "Wipe this backup from the drive?";
+    text: Port.wipe-question;
+    CheckBox {
+        text: "Also overwrite all backup data first (takes about as long as the backup did)";
+        checked <=> Port.wipe-overwrite;
+    }
+    HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: end;
+        Button { text: "Cancel"; clicked => { Port.confirming-wipe = 0; } }
+        Button {
+            text: Port.confirming-wipe == 2 ? "Wipe all backups" : "Wipe backup";
+            kind: ButtonKind.danger;
+            clicked => { Port.wipe-confirmed(); }
+        }
+    }
+}
+
+component JobResult inherits Panel {
+    if Port.busy: Working {
+        title: Port.status;
+        stats: Port.progress-stats;
+        current: Port.progress-current;
+    }
+    if !Port.busy: Message {
+        // Green is for checked results only. A backup that has just finished
+        // is not verified yet, so it stays neutral until it is checked.
+        status: !Port.status-ok ? Status.warn : Port.offer-check ? Status.idle : Status.ok;
+        title: Port.status;
+        text: Port.details;
+    }
+    if !Port.busy && Port.detail-items != "": VerticalLayout {
+        spacing: Theme.space-2;
+        SectionLabel { text: "In the report"; }
+        Text {
+            text: Port.detail-items;
+            font-family: Theme.data-family;
+            font-size: Theme.data-size;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+    }
+    if !Port.busy: HorizontalLayout {
+        spacing: Theme.space-2;
+        alignment: end;
+        if Port.offer-wipe: Button {
+            text: "Wipe backup from drive…";
+            kind: ButtonKind.ghost;
+            clicked => {
+                Port.result-page = -1;
+                Port.begin-wipe();
+            }
+        }
+        if Port.offer-check: Button {
+            text: "Check backup now";
+            kind: ButtonKind.primary;
+            clicked => { Port.check-new-backup(); }
+        }
+        Button {
+            text: "Done";
+            kind: Port.offer-check ? ButtonKind.secondary : ButtonKind.primary;
+            clicked => { Port.result-page = -1; }
+        }
+    }
+}
+
+/// A centred column at most 880px wide, so lines stay readable on wide windows.
+component Column inherits HorizontalLayout {
+    alignment: center;
+    padding-left: 48px;
+    padding-right: 48px;
+    VerticalLayout {
+        max-width: 880px;
+        preferred-width: 880px;
+        horizontal-stretch: 1;
+        spacing: Theme.space-4;
+        alignment: start;
+        @children
+    }
+}
+
+export component ProfilePortPage inherits VerticalLayout {
+    Column {
+        padding-top: Theme.space-8;
+        VerticalLayout {
+            spacing: Theme.space-1;
+            Text {
+                text: "Move a user to a new PC";
+                font-size: Theme.display-size;
+                font-weight: Theme.display-weight;
+                color: Theme.text;
+            }
+            Text {
+                text: Port.has-drive
+                    ? "On " + Port.computer + " · backups go to " + Port.drive.title
+                    : "On " + Port.computer + " · no drive connected";
+                font-family: Theme.data-family;
+                font-size: Theme.data-size;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        Tabs {
+            items: ["Back up", "Restore", "Drive"];
+            current: Port.page - 1;
+            enabled: !Port.locked;
+            changed(i) => { Port.go(i + 1); }
+        }
+    }
+    Scroll {
+        vertical-stretch: 1;
+        Column {
+            padding-top: Theme.space-6;
+            padding-bottom: Theme.space-12;
+
+            // A wipe question replaces the page, so it can't be missed below the fold.
+            property <bool> asking: Port.confirming-wipe != 0 && !Port.result-here;
+            if Port.page == 1 && !Port.awaiting-confirmation && !Port.result-here && !asking: BackUpPage { }
+            if Port.page == 1 && Port.awaiting-confirmation: CodePage { }
+            if Port.page == 2 && !Port.result-here && !asking: RestorePage { }
+            if Port.page == 3 && !Port.result-here && !asking: DrivePage { }
+            if asking: WipeQuestion { }
+            if Port.result-here: JobResult { }
+        }
+    }
+}

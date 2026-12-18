@@ -1,0 +1,635 @@
+// The parts a tool's job screens are built from: panels for steps, rows to
+// choose from, fields, messages, the value readout, progress and tabs.
+// Shapes follow the Vardir Bench design system (vb-panel, vb-row, vb-input,
+// vb-msg, vb-readout, vb-progress, vb-confirm). Every value comes from Theme.
+
+import { Theme } from "theme.slint";
+import { Motion, Status, StatusDot, StatusText, Caption } from "components.slint";
+
+/// A focus ring drawn just outside its parent.
+/// Pass the size of what it surrounds.
+component FocusRing inherits Rectangle {
+    in property <length> radius;
+    in property <length> gap: 3px;
+    in property <length> around-width;
+    in property <length> around-height;
+    x: -self.gap;
+    y: -self.gap;
+    width: self.around-width + 2 * self.gap;
+    height: self.around-height + 2 * self.gap;
+    border-radius: self.radius + self.gap;
+    border-width: 2px;
+    border-color: Theme.accent;
+}
+
+/// One step of a job: an optional number and title, a short description,
+/// then the content. Actions go bottom-right, primary last.
+export component Panel inherits Rectangle {
+    in property <string> step;
+    in property <string> title;
+    in property <string> description;
+
+    background: Theme.surface;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+
+    VerticalLayout {
+        padding: Theme.space-6;
+        spacing: Theme.space-4;
+        if root.title != "": VerticalLayout {
+            spacing: Theme.space-1;
+            HorizontalLayout {
+                spacing: Theme.space-3;
+                if root.step != "": Text {
+                    text: root.step;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.title-size;
+                    font-weight: 500;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.title;
+                    font-family: Theme.title-family;
+                    font-size: Theme.title-size;
+                    font-weight: Theme.title-weight;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.description != "": Text {
+                text: root.description;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+/// A small mono tag beside a name, such as "Signed in".
+export component Tag inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+    border-radius: Theme.radius-pill;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    HorizontalLayout {
+        padding-left: Theme.space-2;
+        padding-right: Theme.space-2;
+        Text {
+            text: root.text;
+            font-family: Theme.font-mono;
+            font-size: 11px;
+            color: Theme.text-dim;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// A selectable row for a drive, a user profile or a backup. Name first; the
+/// identifier a technician checks (a path, a date) under it in mono; size and
+/// status on the right. Never select a destructive target by default.
+export component ChoiceRow inherits Rectangle {
+    in property <string> name;
+    in property <string> tag;
+    in property <string> id;
+    in property <string> side;
+    in property <Status> status: idle;
+    in property <string> status-text;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-description: root.id;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: focus;
+
+    min-height: 56px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    background: root.selected ? Theme.accent-surface : Theme.surface;
+    border-color: root.selected ? Theme.accent
+        : touch.has-hover ? Theme.border-hover
+        : Theme.border;
+    opacity: root.enabled ? 1 : 0.5;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        // A click does not take keyboard focus: the ring is for keyboard use only.
+        clicked => {
+            root.clicked();
+        }
+    }
+    if focus.has-focus: FocusRing { around-width: parent.width; around-height: parent.height; radius: Theme.radius-md; }
+
+    HorizontalLayout {
+        padding-top: Theme.space-3;
+        padding-bottom: Theme.space-3;
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-4;
+        spacing: Theme.space-4;
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.space-1;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: Theme.space-2;
+                Text {
+                    text: root.name;
+                    font-weight: 500;
+                    color: Theme.text;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    // Shrink to the text, so a tag sits right after the name.
+                    max-width: self.preferred-width;
+                }
+                if root.tag != "": VerticalLayout {
+                    alignment: center;
+                    Tag { text: root.tag; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.id != "": Text {
+                text: root.id;
+                font-family: Theme.data-family;
+                font-size: Theme.data-size;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        if root.side != "" || root.status-text != "": VerticalLayout {
+            alignment: center;
+            spacing: Theme.space-1;
+            if root.side != "": Text {
+                text: root.side;
+                font-family: Theme.data-family;
+                font-size: Theme.data-size;
+                font-weight: 500;
+                color: Theme.text-dim;
+                horizontal-alignment: right;
+            }
+            if root.status-text != "": HorizontalLayout {
+                alignment: end;
+                StatusText { status: root.status; text: root.status-text; }
+            }
+        }
+    }
+}
+
+/// A labelled one-line input with a hint, an error or a confirmation under it.
+/// The label is always visible; the placeholder is only an example.
+export component TextField inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <string> hint;
+    /// The hint says what is wrong; the edge turns red.
+    in property <bool> error: false;
+    /// The hint confirms the value; it turns green.
+    in property <bool> ok: false;
+    in property <bool> mono: false;
+    in property <bool> enabled: true;
+    in property <length> text-size: Theme.body-size;
+    callback edited(string);
+    callback accepted;
+
+    forward-focus: input;
+    spacing: Theme.space-2;
+
+    if root.label != "": Caption { text: root.label.to-uppercase(); accessible-label: root.label; }
+    Rectangle {
+        min-height: max(40px, root.text-size * 2.4);
+        border-radius: Theme.radius-control;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: root.error ? Theme.danger
+            : input.has-focus ? Theme.accent
+            : Theme.border-control;
+        if input.has-focus: FocusRing { around-width: parent.width; around-height: parent.height; radius: Theme.radius-control; gap: 2px; }
+        if root.text == "": Text {
+            x: Theme.space-3;
+            width: parent.width - 2 * Theme.space-3;
+            height: parent.height;
+            text: root.placeholder;
+            font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+            font-size: root.text-size;
+            color: Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            padding-left: Theme.space-3;
+            padding-right: Theme.space-3;
+            input := TextInput {
+                text <=> root.text;
+                single-line: true;
+                enabled: root.enabled;
+                font-family: root.mono ? Theme.font-mono : Theme.font-sans;
+                font-size: root.text-size;
+                color: root.enabled ? Theme.text : Theme.muted;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.accent-ink;
+                vertical-alignment: center;
+                accessible-label: root.label;
+                accessible-description: root.hint;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+    if root.hint != "": Text {
+        text: root.hint;
+        font-size: Theme.small-size;
+        color: root.error ? Theme.danger : root.ok ? Theme.ok : Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
+/// A checkbox with its sentence. Clicking the sentence toggles it too.
+export component CheckBox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+    forward-focus: focus;
+    min-height: 28px;
+
+    function flip() {
+        if (root.enabled) {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " ") {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        // A click does not take keyboard focus: the ring is for keyboard use only.
+        clicked => {
+            root.flip();
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
+            box := Rectangle {
+                width: 18px;
+                height: 18px;
+                // Half the small radius: at 18px the full one reads as a circle.
+                border-radius: Theme.radius-sm / 2;
+                border-width: 1px;
+                border-color: root.checked && root.enabled ? Theme.accent
+                    : touch.has-hover ? Theme.border-hover
+                    : Theme.border-control;
+                background: root.checked && root.enabled ? Theme.accent : Theme.raised;
+                if focus.has-focus: FocusRing { around-width: parent.width; around-height: parent.height; radius: Theme.radius-sm / 2; gap: 2px; }
+                if root.checked: Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 18;
+                    viewbox-height: 18;
+                    commands: "M 4.5 9.5 L 7.5 12.5 L 13.5 5.5";
+                    stroke: root.enabled ? Theme.accent-ink : Theme.muted;
+                    stroke-width: 2px;
+                }
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.text : Theme.muted;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+/// An inline message: what happened, what it means and what to do next.
+/// Actions go in as children, under the text.
+export component Message inherits Rectangle {
+    in property <Status> status: idle;
+    in property <string> title;
+    in property <string> text;
+
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    background: root.status == Status.ok ? Theme.ok-surface
+        : root.status == Status.warn ? Theme.warn-surface
+        : root.status == Status.danger ? Theme.danger-surface
+        : Theme.surface;
+    border-color: root.status == Status.ok ? Theme.ok
+        : root.status == Status.warn ? Theme.warn
+        : root.status == Status.danger ? Theme.danger-edge
+        : Theme.border-strong;
+
+    HorizontalLayout {
+        padding-top: Theme.space-3;
+        padding-bottom: Theme.space-3;
+        padding-left: Theme.space-4;
+        padding-right: Theme.space-4;
+        spacing: Theme.space-3;
+        VerticalLayout {
+            padding-top: 6px;
+            alignment: start;
+            StatusDot { status: root.status; }
+        }
+        VerticalLayout {
+            spacing: Theme.space-2;
+            horizontal-stretch: 1;
+            if root.title != "": Text { text: root.title; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+            if root.text != "": Text { text: root.text; color: Theme.text-dim; wrap: word-wrap; }
+            @children
+        }
+    }
+}
+
+/// The value the technician came for, large and in mono: a code to copy into
+/// a ticket, a key to type on another machine. One per screen.
+export component ValueReadout inherits Rectangle {
+    in property <string> value;
+    in property <string> meta;
+    in property <length> value-size: Theme.value-size;
+
+    accessible-role: text;
+    accessible-label: root.value;
+    background: Theme.accent-surface;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.accent-edge;
+
+    VerticalLayout {
+        padding: Theme.space-4 + Theme.space-2;
+        spacing: Theme.space-1;
+        Text {
+            text: root.value;
+            font-family: Theme.value-family;
+            font-size: root.value-size;
+            font-weight: Theme.value-weight;
+            letter-spacing: root.value-size * 0.08;
+            color: Theme.text;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.meta != "": Text {
+            text: root.meta;
+            font-family: Theme.data-family;
+            font-size: Theme.data-size;
+            color: Theme.muted;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+/// A job that is running and has no known end: what it is doing, a moving
+/// bar, and the counters a technician checks. The window stays usable.
+export component Working inherits VerticalLayout {
+    in property <string> title;
+    in property <string> stats;
+    in property <string> current;
+
+    spacing: Theme.space-3;
+    accessible-role: progress-indicator;
+    accessible-label: root.title;
+    accessible-description: root.stats;
+
+    HorizontalLayout {
+        spacing: Theme.space-3;
+        VerticalLayout {
+            alignment: center;
+            StatusDot { status: Status.working; }
+        }
+        Text {
+            text: root.title;
+            font-family: Theme.title-family;
+            font-size: Theme.title-size;
+            font-weight: Theme.title-weight;
+            color: Theme.text;
+            horizontal-stretch: 1;
+        }
+    }
+    Rectangle {
+        height: 8px;
+        border-radius: Theme.radius-pill;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        clip: true;
+        Rectangle {
+            property <float> phase: mod(animation-tick() / 1.8s, 1.0);
+            width: Motion.reduce ? parent.width : parent.width * 0.3;
+            height: 100%;
+            x: Motion.reduce ? 0 : (parent.width + self.width) * self.phase - self.width;
+            border-radius: Theme.radius-pill;
+            background: Theme.accent;
+            opacity: Motion.reduce ? 0.6 : 1;
+        }
+    }
+    if root.stats != "": Text {
+        text: root.stats;
+        font-family: Theme.data-family;
+        font-size: Theme.data-size;
+        font-weight: 500;
+        color: Theme.text-dim;
+    }
+    if root.current != "": Text {
+        text: root.current;
+        font-family: Theme.data-family;
+        font-size: Theme.data-size;
+        color: Theme.muted;
+        overflow: elide;
+    }
+}
+
+/// The confirmation before anything that erases. Names the target, says what
+/// is lost, and keeps Cancel first. Buttons go in as children.
+export component ConfirmDanger inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+
+    background: Theme.danger-surface;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.danger-edge;
+
+    VerticalLayout {
+        padding: Theme.space-6;
+        spacing: Theme.space-4;
+        HorizontalLayout {
+            spacing: Theme.space-3;
+            VerticalLayout {
+                alignment: center;
+                StatusDot { status: Status.danger; }
+            }
+            Text {
+                text: root.title;
+                font-family: Theme.title-family;
+                font-size: Theme.title-size;
+                font-weight: Theme.title-weight;
+                color: Theme.text;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+        if root.text != "": Rectangle {
+            background: Theme.bg;
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.danger-edge;
+            VerticalLayout {
+                padding-top: Theme.space-3;
+                padding-bottom: Theme.space-3;
+                padding-left: Theme.space-4;
+                padding-right: Theme.space-4;
+                Text {
+                    text: root.text;
+                    font-family: Theme.data-family;
+                    font-size: Theme.data-size;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        @children
+    }
+}
+
+component TabButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: focus;
+    min-width: label.preferred-width + 2 * Theme.space-3;
+    height: 40px;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        // A click does not take keyboard focus: the ring is for keyboard use only.
+        clicked => {
+            root.clicked();
+        }
+    }
+    if focus.has-focus: FocusRing { around-width: parent.width; around-height: parent.height; radius: Theme.radius-sm; gap: 0px; }
+    label := Text {
+        text: root.text;
+        font-weight: root.current ? 600 : 500;
+        color: !root.enabled ? Theme.muted
+            : root.current || touch.has-hover ? Theme.text
+            : Theme.text-dim;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: root.current ? Theme.accent : transparent;
+    }
+}
+
+/// The views of one tool, as a row of tabs on a rule.
+export component Tabs inherits Rectangle {
+    in property <[string]> items;
+    in property <int> current;
+    in property <bool> enabled: true;
+    callback changed(int);
+
+    accessible-role: tab-list;
+    height: 40px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        spacing: Theme.space-4;
+        alignment: start;
+        for item[i] in root.items: TabButton {
+            text: item;
+            current: i == root.current;
+            enabled: root.enabled;
+            clicked => { root.changed(i); }
+        }
+    }
+}
+
+/// A vertically scrolling area with a thin bar that appears only when the
+/// content is taller than the view.
+export component Scroll inherits Rectangle {
+    clip: true;
+    flick := Flickable {
+        content-width: self.width;
+        content-height: max(self.height, content.preferred-height);
+        content := VerticalLayout {
+            width: flick.width;
+            height: max(flick.height, self.preferred-height);
+            @children
+        }
+    }
+    if flick.content-height > flick.height + 1px: Rectangle {
+        property <float> view: flick.height / flick.content-height;
+        property <float> pos: -flick.content-y / (flick.content-height - flick.height);
+        x: root.width - 7px;
+        width: 4px;
+        height: max(32px, (root.height - 8px) * self.view);
+        y: 4px + (root.height - 8px - self.height) * self.pos;
+        border-radius: 2px;
+        background: Theme.border-hover;
+        opacity: 0.8;
+    }
+}
