@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/bench-ui", "crates/bench", "xtask"]
+members = ["crates/bench-ui", "crates/bench", "crates/bench-adb", "xtask"]
 # The apps keep their own build setups until they move onto the shared crates.
 exclude = ["apps"]
 
