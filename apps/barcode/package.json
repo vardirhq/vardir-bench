@@ -1,0 +1,23 @@
+{
+  "name": "barcode",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/protocol",
+    "packages/relay",
+    "packages/web"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @barcode/protocol && npm run build -w @barcode/web && npm run build -w @barcode/relay",
+    "dev": "npm run dev -w @barcode/relay",
+    "test": "npm run test -w @barcode/relay",
+    "typecheck": "tsc --build --force && npm run typecheck -w @barcode/web",
+    "start": "node packages/relay/dist/main.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

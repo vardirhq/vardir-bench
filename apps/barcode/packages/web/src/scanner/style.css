@@ -1,0 +1,642 @@
+/* Camera first. UI chrome stays minimal so the user can aim immediately.
+   Dark only — a white phone UI behind a camera preview is glare at the counter.
+
+   Shares the receiver's palette and typefaces so the two halves of one session
+   look like one product. See docs/ui-spec.md#visual-direction. */
+
+@import "../theme.css";
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 var(--sans);
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* --- top status bar --- */
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.85rem 1.1rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.bar .spacer {
+  flex: 1;
+}
+
+/* Session-local and never stored: it exists so the technician can tell at a
+   glance that the last few scans really went through. */
+.bar .count {
+  font: 0.6875rem/1 var(--mono);
+  color: var(--muted-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- camera --- */
+
+.viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #000;
+  overflow: hidden;
+}
+
+video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* A hint, not a constraint: decoding uses the whole frame, so the guide is four
+   corners rather than a box that implies the code must sit inside it. */
+.reticle {
+  position: absolute;
+  inset: 50% 11% auto;
+  transform: translateY(-50%);
+  aspect-ratio: 1.35;
+  border-radius: 18px;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 34%);
+  pointer-events: none;
+  /* Clips the sweep to the guide. The scrim above is the element's own
+     box-shadow, which `overflow` does not touch. */
+  overflow: hidden;
+  transition: box-shadow 140ms ease;
+}
+
+.reticle .corner {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: 0 solid var(--accent);
+  transition: border-color 140ms ease;
+}
+
+.reticle .corner.tl {
+  top: 0;
+  left: 0;
+  border-top-width: 2px;
+  border-left-width: 2px;
+  border-radius: 12px 0 0 0;
+}
+.reticle .corner.tr {
+  top: 0;
+  right: 0;
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-radius: 0 12px 0 0;
+}
+.reticle .corner.bl {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+  border-radius: 0 0 0 12px;
+}
+.reticle .corner.br {
+  bottom: 0;
+  right: 0;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+  border-radius: 0 0 12px 0;
+}
+
+/* Reads as "looking", which is the honest state: the decoder really is sampling
+   continuously. It stops on a hit so the sweep never overlaps the success flash. */
+.sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: sweep 2.6s ease-in-out infinite;
+  transition: opacity 140ms ease;
+}
+
+/* Animating `top` rather than a transform: the line is 2px tall, so a
+   percentage translate would resolve against 2px and travel nowhere. */
+@keyframes sweep {
+  0%,
+  100% {
+    top: 6%;
+  }
+  50% {
+    top: calc(94% - 2px);
+  }
+}
+
+/* Text capture does not sample continuously — it reads one frame the user
+   chooses. Leaving the sweep running would claim work that is not happening. */
+.viewport--text .sweep {
+  display: none;
+}
+
+/* Text mode gives up the full-bleed preview. Small print is the whole job, and
+   under the `cover` fill used for codes the edges of the frame are cropped away
+   — so what the user sees is not what a capture would photograph. Instead the
+   viewport takes the camera frame's own aspect ratio, sized in main.ts: whole
+   frame, no bars, no crop.
+
+   The screen this frees goes to the panel below. */
+.viewport--text {
+  flex: 0 0 auto;
+}
+
+/* The viewport already has the frame's shape, so this neither crops nor
+   letterboxes — it just fills the box it was given. */
+.viewport--text video {
+  object-fit: fill;
+}
+
+.viewport--text + .panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewport--text + .panel > .controls:last-child {
+  margin-top: auto;
+}
+
+/* Once there is a photo the preview is not aiming at anything: the user is
+   hunting one line among many, so the picture takes the column back. */
+.viewport--photo {
+  flex: 1;
+}
+
+.viewport--photo + .panel {
+  flex: 0 0 auto;
+}
+
+/* The corner guide is a hint for aiming at a code. Text capture photographs
+   everything and marks what it found afterwards, so a guide here would imply a
+   boundary that does not exist. */
+.viewport--text .reticle {
+  display: none;
+}
+
+/* --- found lines, drawn on the photo --- */
+
+/* While a photo is up the preview is not aiming at anything, so it takes the
+   whole column: the user is hunting one line among many and every pixel helps. */
+/* Sized and placed from main.ts, which zooms the picture to the text it found
+   and puts the boxes on top from the same numbers. */
+.viewport--photo canvas {
+  position: absolute;
+  display: block;
+}
+
+.regions {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* One per line the engine found, positioned from main.ts over the part of the
+   photo it was read from. A box drawn anywhere else would be worse than none. */
+button.region {
+  position: absolute;
+  padding: 0;
+  min-height: 0;
+  flex: none;
+  pointer-events: auto;
+  background: rgb(139 107 255 / 22%);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  transition: background 120ms ease;
+}
+
+/* Receipt lines land a few pixels apart on screen. The box stays honest about
+   where the text is; the tap target grows around it. */
+button.region::after {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
+}
+
+button.region:hover {
+  border-color: var(--accent-hover);
+}
+
+button.region--picked {
+  background: rgb(139 107 255 / 42%);
+  border-width: 2px;
+}
+
+/* --- zoom --- */
+
+/* A phone cannot focus closer than ten or fifteen centimetres, so filling the
+   frame with small print by moving nearer runs out of focus first. Zoom is the
+   way out, and only appears where the lens actually has one. */
+.zoom {
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 0.9rem;
+}
+
+button.zoom-step {
+  flex: 0 0 auto;
+  min-width: 3.1rem;
+  padding: 0.55rem 0.5rem;
+  font: 600 0.8125rem/1 var(--mono);
+  background: var(--surface);
+}
+
+button.zoom-step--on {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: transparent;
+}
+
+/* Drawn where the finger landed, so tap-to-focus is visibly doing something
+   even on a device that ignores the request. */
+.focus-ring {
+  position: absolute;
+  width: 68px;
+  height: 68px;
+  margin: -34px 0 0 -34px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: focus-ring 700ms ease-out forwards;
+}
+
+@keyframes focus-ring {
+  0% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+/* Success is gated on scan_ack, never on local decode — see main.ts. Everything
+   below fires only once the relay has confirmed delivery. */
+.viewport.hit .reticle {
+  box-shadow:
+    0 0 0 100vmax rgb(0 0 0 / 34%),
+    0 0 30px rgb(74 222 128 / 45%);
+}
+
+.viewport.hit .reticle .corner {
+  border-color: var(--ok);
+}
+
+.viewport.hit .sweep {
+  opacity: 0;
+}
+
+.flash {
+  position: absolute;
+  inset: 0;
+  background: var(--ok);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.viewport.hit .flash {
+  animation: flash 320ms ease-out;
+}
+
+@keyframes flash {
+  0% {
+    opacity: 0.32;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* The unambiguous "it landed" mark, in the middle of where the user is already
+   looking. Text in the panel says the same thing — this is never the only cue. */
+.check {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 1.6rem/1 var(--sans);
+  color: var(--accent-ink);
+  background: var(--ok);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.viewport.hit .check {
+  animation: pop 620ms ease-out;
+}
+
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+/* --- bottom panel --- */
+
+.panel {
+  flex: none;
+  padding: 1rem 1.15rem 1.6rem;
+  background: var(--chrome);
+  border-top: 1px solid var(--border);
+}
+
+.panel > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* --- capture mode --- */
+
+/* Codes is the product and text capture is the fallback, so the switch sits
+   above the hint as a quiet segmented control rather than competing with the
+   capture action below it. */
+.modes {
+  display: flex;
+  gap: 2px;
+  margin: 0 auto 0.9rem;
+  padding: 2px;
+  width: 100%;
+  max-width: 13rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+button.mode {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 3px);
+}
+
+button.mode:hover {
+  border-color: transparent;
+}
+
+/* Not the accent: that is spent on the pairing affordance and the value the
+   technician came for, and a mode switch is neither. */
+button.mode--on {
+  color: var(--text);
+  background: var(--raised);
+}
+
+/* --- captured text candidates --- */
+
+.candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  max-height: 11rem;
+  overflow-y: auto;
+}
+
+button.candidate {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  text-align: left;
+  background: var(--surface);
+  border-radius: var(--radius-control);
+}
+
+.candidate-value {
+  flex: 1;
+  font: 500 0.9375rem/1.35 var(--mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* How many of the reads produced this exact string. The engine's own confidence
+   score is not shown: it reports a wrong line just as brightly as a right one,
+   whereas independent reads landing on the same characters actually means
+   something. Never used to filter — a doubted line is often exactly the awkward
+   product key being looked for. */
+.candidate-agreement {
+  font: 0.6875rem/1 var(--mono);
+  color: var(--muted-dim);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+/* Amber is the palette's not-ready colour, and reads that disagreed are exactly
+   that. The fraction beside it carries the meaning, so colour is never the only
+   cue. Never green — green means delivered. */
+.candidate-agreement.doubtful {
+  color: var(--warn);
+}
+
+/* Shown when the whole read came back doubtful. Amber for the same reason, and
+   the sentence does the work — the colour only agrees with it. */
+.panel > p.warn {
+  color: var(--warn);
+}
+
+.panel .label {
+  margin-top: 0.9rem;
+}
+
+/* Once a value is on screen it owns the panel. Leaving the aiming hint above it
+   competes with the thing the user is trying to read, and the guide in the
+   viewport already says the same thing. */
+.panel:has(.result.show) > p {
+  display: none;
+}
+
+.result {
+  display: none;
+}
+
+.result.show {
+  display: block;
+}
+
+.result .value {
+  margin-top: 0.35rem;
+  font: 500 1rem/1.4 var(--mono);
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+  max-height: 4.2rem;
+  overflow: hidden;
+}
+
+.result .state {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ok);
+}
+
+.result .state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.result .state.pending {
+  color: var(--muted);
+}
+
+.result .state.failed {
+  color: var(--danger);
+}
+
+.controls {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+}
+
+button {
+  flex: 1;
+  padding: 0.875rem 0.75rem;
+  font: 600 0.875rem/1 var(--sans);
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+button:hover {
+  border-color: var(--border-hover);
+}
+
+/* Torch and Confirm are toggles, so "on" has to be unmistakable at arm's length
+   in bad light — a filled button, not a tinted border. */
+button.on {
+  color: var(--accent-ink);
+  background: var(--warn);
+  border-color: transparent;
+}
+
+button.primary {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: transparent;
+}
+
+button.primary:hover {
+  background: var(--accent-hover);
+  border-color: transparent;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* --- centred message screens --- */
+
+.screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2rem 1.5rem;
+  text-align: center;
+}
+
+.screen h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.screen p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.screen .controls {
+  width: 100%;
+  max-width: 20rem;
+}
+
+.paste {
+  width: 100%;
+  max-width: 20rem;
+  padding: 0.75rem 0.85rem;
+  font: 0.875rem var(--mono);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.paste:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
